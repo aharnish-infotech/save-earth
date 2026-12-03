@@ -368,8 +368,8 @@ export default function AllAuditsPage() {
                                 <i className="ri-eye-line" style={{ fontSize:14, color:"#16a34a" }}/> View Audit
                               </button>
 
-                              {/* Edit — Step 15 web page */}
-                              <Link href={`/audits/${a.id}/edit`}
+                              {/* Edit — full 15-step audit form */}
+                              <Link href="/audit-form-edit"
                                 style={{ display:"flex", alignItems:"center", gap:9, width:"100%", padding:"9px 14px", background:"none", textDecoration:"none", fontSize:13, color:"#374151", fontWeight:500 }}
                                 onMouseEnter={e => (e.currentTarget.style.background="#f9fafb")}
                                 onMouseLeave={e => (e.currentTarget.style.background="none")}>

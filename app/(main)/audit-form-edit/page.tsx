@@ -2,7 +2,7 @@
 import React, { useState, useRef, useCallback } from "react";
 
 // ─── STEP DEFINITIONS ─────────────────────────────────────────────────────────
-type Step = "capture-branch" | "branch-photo" | "ups-parameters" | "ups-sld" | "ups-questionnaire" | "electrical-parameters" | "elec-sld" | "questionnaire" | "load-sheet" | "onsite-atm" | "dg-solar" | "meter-details" | "final-submit" | "attendance-sheet";
+type Step = "capture-branch" | "branch-photo" | "ups-parameters" | "ups-sld" | "ups-questionnaire" | "electrical-parameters" | "elec-sld" | "questionnaire" | "load-sheet" | "onsite-atm" | "dg-solar" | "meter-details" | "final-submit" | "attendance-sheet" | "recommendations";
 
 const STEPS: { id: Step; label: string; shortLabel: string; icon: string; color: string; desc: string }[] = [
   { id: "capture-branch",  label: "Capture Branch",     shortLabel: "Branch",    icon: "ri-building-2-line",    color: "#2563eb", desc: "Bank, IFSC, GPS & Classification" },
@@ -19,6 +19,7 @@ const STEPS: { id: Step; label: string; shortLabel: string; icon: string; color:
   { id: "meter-details", label: "Meter Details",      shortLabel: "Meters",        icon: "ri-flashlight-line",       color: "#b45309", desc: "Electricity meters & billing" },
   { id: "final-submit",    label: "Submit & Email",        shortLabel: "Submit",     icon: "ri-send-plane-line",    color: "#0f172a", desc: "Additional photos & email draft report" },
   { id: "attendance-sheet", label: "Attendance Sheet",     shortLabel: "Attendance", icon: "ri-file-list-3-line",   color: "#0369a1", desc: "Signed attendance sheet & branch layout" },
+  { id: "recommendations", label: "Recommendations",      shortLabel: "Recs",       icon: "ri-lightbulb-flash-line", color: "#7c3aed", desc: "Review & manage all recommendations (Web only)" },
 ];
 
 // ─── BANK MASTER ──────────────────────────────────────────────────────────────
@@ -4349,17 +4350,21 @@ function FinalSubmitSection({ branchName }: { branchName: string }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 interface AttendancePhoto { data: string | null; }
 
-function AttendanceSheetSection({ branchName }: { branchName: string }) {
+function AttendanceSheetSection({ branchName, onSLDCapture }: { branchName: string; onSLDCapture?: (img: string | null) => void }) {
   const [signedSheet,  setSignedSheet]  = useState<string | null>(null);
   const [branchLayout, setBranchLayout] = useState<string | null>(null);
   const [submitted,    setSubmitted]    = useState(false);
 
   const blue = "#0369a1"; const blueBg = "#eff6ff"; const blueBorder = "#bfdbfe";
 
-  const capturePhoto = (setter: (v: string | null) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
+  const capturePhoto = (setter: (v: string | null) => void, isSLD?: boolean) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]; if (!file) return;
     const reader = new FileReader();
-    reader.onload = ev => setter(ev.target?.result as string);
+    reader.onload = ev => {
+      const result = ev.target?.result as string;
+      setter(result);
+      if (isSLD) onSLDCapture?.(result);
+    };
     reader.readAsDataURL(file);
     e.target.value = "";
   };
@@ -4425,11 +4430,11 @@ function AttendanceSheetSection({ branchName }: { branchName: string }) {
             />
             <PhotoSlot
               index={2}
-              label="Draft Hand-Drawn Branch Layout"
+              label="Draft Hand-Drawn Branch Layout / SLD"
               icon="ri-map-2-line"
-              hint="Hand-drawn floor plan / layout sketch of the branch"
+              hint="Hand-drawn floor plan or SLD sketch — referenced in Step 15"
               value={branchLayout}
-              onChange={setBranchLayout}
+              onChange={(v) => { setBranchLayout(v); onSLDCapture?.(v); }}
             />
           </div>
         </div>
@@ -4479,6 +4484,345 @@ function AttendanceSheetSection({ branchName }: { branchName: string }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// STEP 15 — Recommendations & Findings  (web-only)
+// ═══════════════════════════════════════════════════════════════════════════════
+type RecRisk = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+const REC_COLOR: Record<RecRisk,string> = { LOW:"#15803d", MEDIUM:"#b45309", HIGH:"#dc2626", CRITICAL:"#7c3aed" };
+const REC_BG:    Record<RecRisk,string> = { LOW:"#dcfce7", MEDIUM:"#fef3c7", HIGH:"#fee2e2", CRITICAL:"#ede9fe" };
+
+interface AutoRecItem  { id:string; sNo:number; shortName:string; text:string; risk:RecRisk; cost:string; visible:boolean; }
+interface QRecItem     { id:string; step:string; question:string; answer:string; text:string; risk:RecRisk; visible:boolean; }
+interface ManualRecItem { id:string; detail:string; risk:RecRisk; cost:string; }
+interface ThermoImg    { id:string; title:string; dataUrl:string; fileName:string; }
+
+const SEED_AUTO_RECS: AutoRecItem[] = [
+  { id:"a1", sNo:1, shortName:"Wire Sizing Mismatch",   text:"Distribution cable is smaller than incomer. Upgrade cables to match incomer rating and prevent overloading.",           risk:"HIGH",     cost:"₹35,000–₹60,000", visible:true  },
+  { id:"a2", sNo:2, shortName:"Old DB / MDB",            text:"Main DB is over 15 years old. Replace with a new MCB-based board with RCCB protection.",                                risk:"MEDIUM",   cost:"₹45,000–₹80,000", visible:true  },
+  { id:"a3", sNo:3, shortName:"Busbar Required",         text:"Branch loads exceed 100A. Install copper busbar instead of parallel conductors to reduce fault risk.",                   risk:"HIGH",     cost:"₹25,000–₹45,000", visible:false },
+  { id:"a4", sNo:4, shortName:"UPS Earthing Not OK",     text:"UPS output N-E voltage is 5–15V. Inspect and re-establish proper earth connection at UPS output.",                       risk:"MEDIUM",   cost:"₹8,000–₹20,000",  visible:true  },
+];
+
+const SEED_Q_RECS: QRecItem[] = [
+  { id:"q1", step:"Step 3", question:"Is the earthing pit condition satisfactory?",   answer:"No — resistance >10Ω",        text:"Add water treatment or install a maintenance-free earth electrode. Target resistance <5Ω.",        risk:"HIGH",     visible:true  },
+  { id:"q2", step:"Step 5", question:"Are all cable trays properly covered?",         answer:"Partial — 3 sections open",    text:"Install proper tray covers on all open sections to protect conductors from mechanical damage.",     risk:"MEDIUM",   visible:true  },
+  { id:"q3", step:"Step 7", question:"Is signage present on all panels?",             answer:"No — DB labels missing",       text:"Apply voltage warning signs and circuit labels per IS:5578 on all distribution boards.",             risk:"LOW",      visible:true  },
+  { id:"q4", step:"Step 9", question:"Is fire suppression system functional?",        answer:"CO₂ cylinder expired",         text:"Replace expired CO₂ cylinders immediately. Schedule quarterly inspection with licensed contractor.", risk:"CRITICAL", visible:true  },
+];
+
+function recUid() { return Math.random().toString(36).slice(2,9); }
+
+function RecBadge({ risk }: { risk: RecRisk }) {
+  return <span style={{ fontSize:10, fontWeight:700, letterSpacing:"0.06em", color:REC_COLOR[risk], background:REC_BG[risk], borderRadius:6, padding:"2px 8px", textTransform:"uppercase" as const }}>{risk}</span>;
+}
+
+function RecommendationsStep({ sldImage }: { sldImage: string | null }) {
+  const [autoRecs,   setAutoRecs]   = useState<AutoRecItem[]>(SEED_AUTO_RECS);
+  const [qRecs,      setQRecs]      = useState<QRecItem[]>(SEED_Q_RECS);
+  const [manualRecs, setManualRecs] = useState<ManualRecItem[]>([]);
+  const [thermos,    setThermos]    = useState<ThermoImg[]>([]);
+
+  const [showManForm, setShowManForm] = useState(false);
+  const [mDetail, setMDetail] = useState("");
+  const [mRisk,   setMRisk]   = useState<RecRisk>("MEDIUM");
+  const [mCost,   setMCost]   = useState("");
+
+  const [showThermoForm, setShowThermoForm] = useState(false);
+  const [tTitle,  setTTitle]  = useState("");
+  const thermoRef = useRef<HTMLInputElement>(null);
+
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  const toggleAuto = (id: string) => setAutoRecs(p => p.map(r => r.id===id ? {...r, visible:!r.visible} : r));
+  const toggleQ    = (id: string) => setQRecs(p => p.map(r => r.id===id ? {...r, visible:!r.visible} : r));
+
+  const addManual = () => {
+    if (!mDetail.trim()) return;
+    setManualRecs(p => [...p, { id:recUid(), detail:mDetail.trim(), risk:mRisk, cost:mCost.trim() }]);
+    setMDetail(""); setMRisk("MEDIUM"); setMCost(""); setShowManForm(false);
+  };
+
+  const handleThermoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]; if (!file || !tTitle.trim()) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      if (ev.target?.result) {
+        setThermos(p => [...p, { id:recUid(), title:tTitle.trim(), dataUrl:ev.target!.result as string, fileName:file.name }]);
+        setTTitle(""); setShowThermoForm(false);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
+  const C: React.CSSProperties = { background:"#fff", border:"1px solid #e5e7eb", borderRadius:14, padding:"16px 18px", marginBottom:14 };
+  const SEC = (color: string, bg: string): React.CSSProperties => ({ fontSize:10, fontWeight:700, letterSpacing:"0.05em", color, background:bg, borderRadius:6, padding:"2px 8px" });
+  const INP2: React.CSSProperties = { width:"100%", border:"1px solid #e5e7eb", borderRadius:8, padding:"8px 11px", fontSize:13, color:"#111827", background:"#fafafa", outline:"none", boxSizing:"border-box" as const };
+  const PB2: React.CSSProperties  = { display:"inline-flex", alignItems:"center", gap:6, padding:"8px 16px", background:"#7c3aed", color:"#fff", border:"none", borderRadius:9, fontWeight:700, fontSize:13, cursor:"pointer" };
+  const OB2: React.CSSProperties  = { display:"inline-flex", alignItems:"center", gap:6, padding:"7px 13px", background:"transparent", color:"#374151", border:"1px solid #e5e7eb", borderRadius:8, fontWeight:600, fontSize:12, cursor:"pointer" };
+
+  const EyeBtn = ({ visible, onToggle }: { visible: boolean; onToggle: () => void }) => (
+    <button onClick={onToggle} title={visible?"Hide from report":"Show on report"} style={{ width:30, height:30, border:"1px solid #e5e7eb", borderRadius:8, background:visible?"#dcfce7":"#f3f4f6", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", color:visible?"#16a34a":"#9ca3af", flexShrink:0 }}>
+      <i className={visible?"ri-eye-line":"ri-eye-off-line"} style={{ fontSize:13 }}/>
+    </button>
+  );
+
+  return (
+    <div style={{ display:"grid", gridTemplateColumns:"1fr 280px", gap:18, alignItems:"start" }}>
+
+      {/* ── LEFT ─────────────────────────────────────────────────────────── */}
+      <div>
+
+        {/* Web-only banner */}
+        <div style={{ background:"#eff6ff", border:"1px solid #bfdbfe", borderRadius:10, padding:"9px 14px", display:"flex", alignItems:"center", gap:8, marginBottom:14 }}>
+          <i className="ri-global-line" style={{ color:"#2563eb", fontSize:14 }}/>
+          <span style={{ fontSize:11, color:"#1e40af" }}><strong>Step 15 — Web only.</strong> Review triggered recommendations, toggle report visibility, add manual findings and thermographic images.</span>
+        </div>
+
+        {/* AUTO RECOMMENDATIONS */}
+        <div style={C}>
+          <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:12 }}>
+            <div style={{ width:26, height:26, borderRadius:7, background:"#dbeafe", display:"flex", alignItems:"center", justifyContent:"center" }}><i className="ri-flashlight-line" style={{ color:"#2563eb", fontSize:13 }}/></div>
+            <span style={{ fontSize:13, fontWeight:800, color:"#111827" }}>Auto Recommendations</span>
+            <span style={SEC("#2563eb","#dbeafe")}>{autoRecs.length} triggered</span>
+            <span style={{ marginLeft:"auto", fontSize:10, color:"#9ca3af" }}>Eye = show/hide on report</span>
+          </div>
+          <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+            {autoRecs.map(r => (
+              <div key={r.id} style={{ border:"1px solid #e5e7eb", borderRadius:10, padding:"10px 12px", background:r.visible?"#fafafa":"#f3f4f6", opacity:r.visible?1:0.5, transition:"all 0.2s" }}>
+                <div style={{ display:"flex", alignItems:"flex-start", gap:9 }}>
+                  <span style={{ fontSize:10, fontWeight:700, color:"#9ca3af", minWidth:20, paddingTop:1 }}>#{r.sNo}</span>
+                  <div style={{ flex:1 }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:7, marginBottom:4 }}>
+                      <span style={{ fontSize:12, fontWeight:700, color:"#111827" }}>{r.shortName}</span>
+                      <RecBadge risk={r.risk}/>
+                      <span style={{ fontSize:11, color:"#9ca3af" }}>{r.cost}</span>
+                    </div>
+                    <p style={{ fontSize:12, color:"#4b5563", margin:0, lineHeight:1.6 }}>{r.text}</p>
+                  </div>
+                  <EyeBtn visible={r.visible} onToggle={() => toggleAuto(r.id)}/>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* QUESTION-BASED RECOMMENDATIONS */}
+        <div style={C}>
+          <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:12 }}>
+            <div style={{ width:26, height:26, borderRadius:7, background:"#fef9c3", display:"flex", alignItems:"center", justifyContent:"center" }}><i className="ri-questionnaire-line" style={{ color:"#b45309", fontSize:13 }}/></div>
+            <span style={{ fontSize:13, fontWeight:800, color:"#111827" }}>Question-Based Recommendations</span>
+            <span style={SEC("#b45309","#fef9c3")}>{qRecs.length} triggered</span>
+          </div>
+          <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+            {qRecs.map(r => (
+              <div key={r.id} style={{ border:"1px solid #e5e7eb", borderRadius:10, padding:"10px 12px", background:r.visible?"#fafafa":"#f3f4f6", opacity:r.visible?1:0.5, transition:"all 0.2s" }}>
+                <div style={{ display:"flex", alignItems:"flex-start", gap:9 }}>
+                  <div style={{ flex:1 }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:7, marginBottom:4, flexWrap:"wrap" as const }}>
+                      <span style={{ fontSize:10, fontWeight:700, color:"#0891b2", background:"#ecfeff", borderRadius:5, padding:"2px 6px" }}>{r.step}</span>
+                      <span style={{ fontSize:12, fontWeight:600, color:"#111827" }}>{r.question}</span>
+                      <RecBadge risk={r.risk}/>
+                    </div>
+                    <div style={{ fontSize:11, color:"#dc2626", fontWeight:600, marginBottom:4, display:"flex", alignItems:"center", gap:4 }}><i className="ri-alert-line" style={{ fontSize:11 }}/>{r.answer}</div>
+                    <p style={{ fontSize:12, color:"#4b5563", margin:0, lineHeight:1.6 }}>{r.text}</p>
+                  </div>
+                  <EyeBtn visible={r.visible} onToggle={() => toggleQ(r.id)}/>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* MANUAL RECOMMENDATIONS */}
+        <div style={C}>
+          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:12 }}>
+            <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+              <div style={{ width:26, height:26, borderRadius:7, background:"#f3e8ff", display:"flex", alignItems:"center", justifyContent:"center" }}><i className="ri-edit-box-line" style={{ color:"#7c3aed", fontSize:13 }}/></div>
+              <span style={{ fontSize:13, fontWeight:800, color:"#111827" }}>Manual Recommendations</span>
+              {manualRecs.length>0 && <span style={SEC("#7c3aed","#f3e8ff")}>{manualRecs.length}</span>}
+            </div>
+            <button onClick={() => setShowManForm(v=>!v)} style={PB2}>
+              <i className={showManForm?"ri-close-line":"ri-add-line"}/>{showManForm?"Cancel":"Add"}
+            </button>
+          </div>
+
+          {showManForm && (
+            <div style={{ background:"#f9fafb", border:"1px solid #e5e7eb", borderRadius:10, padding:"12px 14px", marginBottom:12 }}>
+              <div style={{ marginBottom:8 }}>
+                <label style={{ fontSize:10, fontWeight:700, color:"#6b7280", display:"block", marginBottom:4, textTransform:"uppercase" as const }}>Recommendation Detail *</label>
+                <textarea value={mDetail} onChange={e=>setMDetail(e.target.value)} placeholder="Describe the finding and corrective action…" rows={3}
+                  style={{ ...INP2, resize:"vertical" as const, lineHeight:1.6 }}/>
+              </div>
+              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:10 }}>
+                <div>
+                  <label style={{ fontSize:10, fontWeight:700, color:"#6b7280", display:"block", marginBottom:4, textTransform:"uppercase" as const }}>Risk Category *</label>
+                  <select value={mRisk} onChange={e=>setMRisk(e.target.value as RecRisk)} style={{ ...INP2, cursor:"pointer" }}>
+                    {(["LOW","MEDIUM","HIGH","CRITICAL"] as RecRisk[]).map(r=><option key={r} value={r}>{r}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize:10, fontWeight:700, color:"#6b7280", display:"block", marginBottom:4, textTransform:"uppercase" as const }}>Estimated Cost</label>
+                  <input type="text" value={mCost} onChange={e=>setMCost(e.target.value)} placeholder="e.g. ₹15,000–₹25,000" style={INP2}/>
+                </div>
+              </div>
+              <div style={{ display:"flex", gap:8, justifyContent:"flex-end" }}>
+                <button onClick={()=>setShowManForm(false)} style={OB2}>Cancel</button>
+                <button onClick={addManual} disabled={!mDetail.trim()} style={{ ...PB2, opacity:mDetail.trim()?1:0.5 }}><i className="ri-add-line"/>Add</button>
+              </div>
+            </div>
+          )}
+
+          {manualRecs.length===0 && !showManForm && (
+            <div style={{ textAlign:"center", padding:"16px 0", color:"#9ca3af", fontSize:12 }}>
+              <i className="ri-edit-box-line" style={{ fontSize:24, display:"block", marginBottom:4, opacity:0.3 }}/>No manual recommendations yet
+            </div>
+          )}
+          <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+            {manualRecs.map((r,i) => (
+              <div key={r.id} style={{ border:"1px solid #e5e7eb", borderRadius:10, padding:"10px 12px", background:"#fafafa" }}>
+                <div style={{ display:"flex", alignItems:"flex-start", gap:9 }}>
+                  <span style={{ fontSize:10, fontWeight:700, color:"#7c3aed", minWidth:20, paddingTop:1 }}>M{i+1}</span>
+                  <div style={{ flex:1 }}>
+                    <div style={{ display:"flex", gap:7, alignItems:"center", marginBottom:4 }}><RecBadge risk={r.risk}/>{r.cost&&<span style={{ fontSize:11, color:"#9ca3af" }}>{r.cost}</span>}</div>
+                    <p style={{ fontSize:12, color:"#374151", margin:0, lineHeight:1.6 }}>{r.detail}</p>
+                  </div>
+                  <button onClick={()=>setManualRecs(p=>p.filter(x=>x.id!==r.id))} style={{ width:26, height:26, border:"1px solid #fecaca", borderRadius:7, background:"#fff5f5", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", color:"#dc2626" }}>
+                    <i className="ri-delete-bin-line" style={{ fontSize:12 }}/>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* THERMOGRAPHIC IMAGES */}
+        <div style={C}>
+          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:12 }}>
+            <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+              <div style={{ width:26, height:26, borderRadius:7, background:"#fff7ed", display:"flex", alignItems:"center", justifyContent:"center" }}><i className="ri-temp-hot-line" style={{ color:"#ea580c", fontSize:13 }}/></div>
+              <span style={{ fontSize:13, fontWeight:800, color:"#111827" }}>Thermographic Images</span>
+              {thermos.length>0 && <span style={SEC("#ea580c","#fff7ed")}>{thermos.length}</span>}
+            </div>
+            <button onClick={()=>setShowThermoForm(v=>!v)} style={OB2}>
+              <i className={showThermoForm?"ri-close-line":"ri-add-line"}/>{showThermoForm?"Cancel":"Add Image"}
+            </button>
+          </div>
+          {showThermoForm && (
+            <div style={{ background:"#f9fafb", border:"1px solid #e5e7eb", borderRadius:10, padding:"12px 14px", marginBottom:12 }}>
+              <div style={{ marginBottom:8 }}>
+                <label style={{ fontSize:10, fontWeight:700, color:"#6b7280", display:"block", marginBottom:4, textTransform:"uppercase" as const }}>Image Title *</label>
+                <input type="text" value={tTitle} onChange={e=>setTTitle(e.target.value)} placeholder="e.g. Main LT Panel — Phase R cable joint" style={INP2}/>
+              </div>
+              <div onClick={()=>tTitle.trim()&&thermoRef.current?.click()} style={{ border:`2px dashed ${tTitle.trim()?"#ea580c":"#e5e7eb"}`, borderRadius:10, padding:"16px", textAlign:"center" as const, cursor:tTitle.trim()?"pointer":"not-allowed", background:"#fafafa", opacity:tTitle.trim()?1:0.6 }}>
+                <i className="ri-upload-cloud-line" style={{ fontSize:22, color:"#ea580c", display:"block", marginBottom:4 }}/>
+                <span style={{ fontSize:11, color:"#9ca3af" }}>{tTitle.trim()?"Click to browse thermographic image":"Enter a title first"}</span>
+                <input ref={thermoRef} type="file" accept="image/*" style={{ display:"none" }} onChange={handleThermoUpload}/>
+              </div>
+            </div>
+          )}
+          {thermos.length===0 && !showThermoForm && (
+            <div style={{ textAlign:"center", padding:"16px 0", color:"#9ca3af", fontSize:12 }}>
+              <i className="ri-temp-hot-line" style={{ fontSize:24, display:"block", marginBottom:4, opacity:0.3 }}/>No thermographic images uploaded
+            </div>
+          )}
+          {thermos.length>0 && (
+            <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(140px,1fr))", gap:10 }}>
+              {thermos.map(img=>(
+                <div key={img.id} style={{ border:"1px solid #e5e7eb", borderRadius:10, overflow:"hidden" }}>
+                  <div style={{ position:"relative", width:"100%", paddingBottom:"75%" }}>
+                    <img src={img.dataUrl} alt={img.title} style={{ position:"absolute", top:0, left:0, width:"100%", height:"100%", objectFit:"cover" as const }}/>
+                    <button onClick={()=>setThermos(p=>p.filter(x=>x.id!==img.id))} style={{ position:"absolute", top:4, right:4, width:22, height:22, borderRadius:5, border:"none", background:"rgba(220,38,38,0.85)", color:"#fff", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}>
+                      <i className="ri-delete-bin-line" style={{ fontSize:11 }}/>
+                    </button>
+                  </div>
+                  <div style={{ padding:"6px 8px" }}>
+                    <div style={{ fontSize:11, fontWeight:700, color:"#111827" }}>{img.title}</div>
+                    <div style={{ fontSize:10, color:"#9ca3af" }}>{img.fileName}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Summary + Save */}
+        <div style={{ background:"#fff", border:"1px solid #e5e7eb", borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap" as const, gap:10 }}>
+          <div style={{ display:"flex", gap:18 }}>
+            {[
+              { label:"Auto",    count:`${autoRecs.filter(r=>r.visible).length}/${autoRecs.length}`,   color:"#2563eb" },
+              { label:"Q-Based", count:`${qRecs.filter(r=>r.visible).length}/${qRecs.length}`,         color:"#b45309" },
+              { label:"Manual",  count:manualRecs.length,                                               color:"#7c3aed" },
+              { label:"Thermo",  count:thermos.length,                                                  color:"#ea580c" },
+            ].map(s=>(
+              <div key={s.label} style={{ textAlign:"center" }}>
+                <div style={{ fontSize:17, fontWeight:800, color:s.color }}>{s.count}</div>
+                <div style={{ fontSize:10, color:"#9ca3af", fontWeight:600 }}>{s.label}</div>
+              </div>
+            ))}
+          </div>
+          <button onClick={()=>{ setSaved(true); setTimeout(()=>setSaved(false),3000); }} style={PB2}>
+            <i className="ri-save-line"/>{saved?"Saved!":"Save Step 15"}
+          </button>
+        </div>
+
+      </div>{/* end left */}
+
+      {/* ── RIGHT SIDE PANEL: SLD / Handwritten Remark ───────────────────── */}
+      <div style={{ position:"sticky", top:80 }}>
+        <div style={{ background:"#fff", border:"1px solid #e5e7eb", borderRadius:14, overflow:"hidden" }}>
+          <div style={{ background:"#1e293b", padding:"12px 14px", display:"flex", alignItems:"center", gap:8 }}>
+            <i className="ri-draft-line" style={{ color:"#fbbf24", fontSize:15 }}/>
+            <span style={{ fontSize:12, fontWeight:700, color:"#fff" }}>SLD / Handwritten Remark</span>
+            <span style={{ marginLeft:"auto", fontSize:10, color:"rgba(255,255,255,0.5)", fontWeight:500 }}>From Step 14</span>
+          </div>
+
+          <div style={{ padding:"12px" }}>
+            {sldImage ? (
+              <div>
+                <div style={{ position:"relative", borderRadius:10, overflow:"hidden", border:"1px solid #e2e8f0", cursor:"zoom-in" }} onClick={()=>setLightboxSrc(sldImage)}>
+                  <img src={sldImage} alt="SLD / Handwritten remark" style={{ width:"100%", display:"block", maxHeight:280, objectFit:"contain" as const, background:"#f8fafc" }}/>
+                  <div style={{ position:"absolute", bottom:0, left:0, right:0, background:"rgba(0,0,0,0.5)", padding:"6px 10px", display:"flex", alignItems:"center", gap:5 }}>
+                    <i className="ri-zoom-in-line" style={{ color:"#fff", fontSize:13 }}/>
+                    <span style={{ fontSize:11, color:"#fff", fontWeight:600 }}>Click to enlarge</span>
+                  </div>
+                </div>
+                <div style={{ marginTop:8, fontSize:11, color:"#6b7280", textAlign:"center" as const }}>
+                  Captured in Step 14 · Hand-drawn layout / SLD
+                </div>
+              </div>
+            ) : (
+              <div style={{ border:"2px dashed #cbd5e1", borderRadius:10, padding:"28px 14px", textAlign:"center" as const, background:"#f8fafc" }}>
+                <i className="ri-image-line" style={{ fontSize:28, color:"#94a3b8", display:"block", marginBottom:6 }}/>
+                <span style={{ fontSize:11, color:"#94a3b8" }}>No SLD / handwritten remark captured yet.</span>
+                <div style={{ fontSize:10, color:"#cbd5e1", marginTop:4 }}>Complete Step 14 to upload the hand-drawn branch layout.</div>
+              </div>
+            )}
+          </div>
+
+          <div style={{ borderTop:"1px solid #e5e7eb", padding:"10px 12px" }}>
+            <div style={{ fontSize:10, color:"#9ca3af", lineHeight:1.7 }}>
+              Reference the auditor's handwritten site notes while reviewing recommendations and toggling report visibility.
+            </div>
+          </div>
+        </div>
+      </div>{/* end right */}
+
+      {/* Lightbox */}
+      {lightboxSrc && (
+        <div onClick={()=>setLightboxSrc(null)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.85)", zIndex:9999, display:"flex", alignItems:"center", justifyContent:"center", cursor:"zoom-out" }}>
+          <div style={{ position:"relative", maxWidth:"90vw", maxHeight:"90vh" }}>
+            <img src={lightboxSrc} alt="SLD enlarged" style={{ maxWidth:"90vw", maxHeight:"90vh", borderRadius:10, objectFit:"contain" as const }}/>
+            <button onClick={()=>setLightboxSrc(null)} style={{ position:"absolute", top:-12, right:-12, width:30, height:30, borderRadius:"50%", background:"#fff", border:"none", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", fontSize:16, fontWeight:700 }}>×</button>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // ROOT PAGE — Multi-Step Audit Form
 // ═══════════════════════════════════════════════════════════════════════════════
 const MOCK_BRANCH_DATA: BranchData = {
@@ -4498,6 +4842,8 @@ export default function AuditFormPage() {
   const [currentStep, setCurrentStep] = useState<Step>("capture-branch");
   const [branchData, setBranchData]   = useState<BranchData | null>(MOCK_BRANCH_DATA);
   const [completedSteps, setCompletedSteps] = useState<Set<Step>>(new Set());
+  // SLD / hand-drawn layout image lifted from Step 14 for Step 15 preview
+  const [sldImage, setSldImage] = useState<string | null>(null);
   // UPS Q answers lifted here so Questionnaire step can show pre-fills
   // Edit mode: pre-seed from MOCK_Q_ANSWERS so UPS-link banners render correctly
   const [upsQAnswers, setUpsQAnswers] = useState<Record<number, string>>(
@@ -4639,7 +4985,7 @@ export default function AuditFormPage() {
         <FinalSubmitSection branchName={branchDisplayName} />
       )}
       {currentStep === "attendance-sheet" && (
-        <AttendanceSheetSection branchName={branchDisplayName} />
+        <AttendanceSheetSection branchName={branchDisplayName} onSLDCapture={setSldImage} />
       )}
       {currentStep === "ups-parameters" && (
         <UPSParametersSection branchName={branchDisplayName} />
@@ -4665,9 +5011,12 @@ export default function AuditFormPage() {
       {currentStep === "dg-solar" && (
         <DGSolarSection branchName={branchDisplayName} />
       )}
+      {currentStep === "recommendations" && (
+        <RecommendationsStep sldImage={sldImage} />
+      )}
 
-      {/* ── Next Step Navigation (not capture-branch, branch-photo, or the final attendance-sheet step) */}
-      {currentStep !== "capture-branch" && currentStep !== "branch-photo" && currentStep !== "attendance-sheet" && (
+      {/* ── Next Step Navigation (not capture-branch, branch-photo, attendance-sheet or the final recommendations step) */}
+      {currentStep !== "capture-branch" && currentStep !== "branch-photo" && currentStep !== "attendance-sheet" && currentStep !== "recommendations" && (
         <div style={{ display:"flex", justifyContent:"flex-end", marginTop:20 }}>
           <button
             onClick={() => { setCompletedSteps(prev => new Set([...prev, currentStep])); goNext(); }}
