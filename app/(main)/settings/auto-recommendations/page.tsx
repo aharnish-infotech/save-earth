@@ -45,27 +45,12 @@ export interface AutoRecommendation {
   conditions: RuleCondition[];
 }
 
-// ── Seed Data (18 rules from PDF) ────────────────────────────────────────────
+// ── Seed Data (17 rules — updated per revised PDF) ───────────────────────────
 
 const SEED: AutoRecommendation[] = [
   {
-    id: "wire_sizing",
-    sNo: 1,
-    shortName: "Wire Sizing",
-    recommendationText:
-      "Phase wire size is observed inadequate to cater to the connected load of the branch. This may lead to overheating and degradation of wire insulation and Fire hazard in case of prolonged usage. Appropriate Cable size of at least 25sqmm be used for main supply.",
-    riskRating: "MEDIUM",
-    approxCost: "AS PER MATERIAL",
-    enabled: true,
-    conditionLogic: "OR",
-    conditions: [
-      { step: "step_7_distribution", dataField: "incomer_cable_size",    operator: "lt", value: 12, unit: "sqmm", note: "Incomer cable size < 12 sqmm" },
-      { step: "step_7_distribution", dataField: "distribution_cable_size", operator: "lt", value: 12, unit: "sqmm", note: "Distribution cable size < 12 sqmm" },
-    ],
-  },
-  {
     id: "wire_sizing_mismatch",
-    sNo: 2,
+    sNo: 1,
     shortName: "Wire Sizing Mismatch",
     recommendationText:
       "Wire sizing mismatch is observed between Main meter supply and Distribution from Main Isolator/ Phase cutouts at main incomer panel, which may lead to overheating of the undersized wire connecting the phase. Equal/same sized wiring be used on both sides of the cutout/Main MCCB.",
@@ -79,7 +64,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "old_db_mdb",
-    sNo: 3,
+    sNo: 2,
     shortName: "Old DB, MDB Required",
     recommendationText:
       "Old Distribution is recommended to be replaced with New integrated MDB Panel with Main and Master MCCBs so as to isolate non-essential load during closing hours of the bank.",
@@ -94,7 +79,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "busbar_required",
-    sNo: 4,
+    sNo: 3,
     shortName: "Bus Bar Required",
     recommendationText:
       "BUS-BAR is not installed in the Main DB/panel of the branch and Distribution is directly via MCB DBs. Installation of MDB with Bus Bar and Digital indication lamps is recommended.",
@@ -108,7 +93,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "ups_earthing_not_ok",
-    sNo: 5,
+    sNo: 4,
     shortName: "UPS Earthing Not OK",
     recommendationText:
       "UPS Earthing found weak (refer Earthing data, E-N Voltage).",
@@ -117,15 +102,15 @@ const SEED: AutoRecommendation[] = [
     enabled: true,
     conditionLogic: "OR",
     conditions: [
-      { step: "step_3_ups", dataField: "ups_input_ne_voltage_1ph",  operator: "gt", value: 5, unit: "V", note: "Input N-E (1-ph) > 5V"  },
-      { step: "step_3_ups", dataField: "ups_input_ne_voltage_3ph",  operator: "gt", value: 5, unit: "V", note: "Input N-E (3-ph) > 5V"  },
-      { step: "step_3_ups", dataField: "ups_output_ne_voltage_1ph", operator: "gt", value: 5, unit: "V", note: "Output N-E (1-ph) > 5V" },
-      { step: "step_3_ups", dataField: "ups_output_ne_voltage_3ph", operator: "gt", value: 5, unit: "V", note: "Output N-E (3-ph) > 5V" },
+      { step: "step_3_ups", dataField: "ups_input_ne_voltage_1ph",  operator: "between", valueMin: 5, valueMax: 15, unit: "V", note: "Input N-E (1-ph): 5–15V"  },
+      { step: "step_3_ups", dataField: "ups_input_ne_voltage_3ph",  operator: "between", valueMin: 5, valueMax: 15, unit: "V", note: "Input N-E (3-ph): 5–15V"  },
+      { step: "step_3_ups", dataField: "ups_output_ne_voltage_1ph", operator: "between", valueMin: 5, valueMax: 15, unit: "V", note: "Output N-E (1-ph): 5–15V" },
+      { step: "step_3_ups", dataField: "ups_output_ne_voltage_3ph", operator: "between", valueMin: 5, valueMax: 15, unit: "V", note: "Output N-E (3-ph): 5–15V" },
     ],
   },
   {
     id: "ups_sizing",
-    sNo: 6,
+    sNo: 5,
     shortName: "UPS Sizing Not Appropriate",
     recommendationText:
       "UPS is undersized: upgradation required to cater to Connected UPS load as per load sheet enclosed.",
@@ -139,7 +124,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "weak_ne_ups_raw",
-    sNo: 7,
+    sNo: 6,
     shortName: "Weak N-E V — UPS/RAW",
     recommendationText:
       "Earthing Pit be opened and Watered with Basic Chemical replenishment of the Earthing rod. If this doesn't bring earthing levels to below ~3V, new earthing is recommended.",
@@ -156,7 +141,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "weak_earth_resistance",
-    sNo: 8,
+    sNo: 7,
     shortName: "Weak Earth Resistance",
     recommendationText:
       "Earthing resistance is observed marginally higher than permissible limit. Chemical replenishment and regular watering of earth pit is recommended.",
@@ -173,7 +158,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "faulty_ne_ups_raw",
-    sNo: 9,
+    sNo: 8,
     shortName: "Faulty N-E V — UPS/RAW",
     recommendationText:
       "Earthing is observed FAULTY (REFER E-N voltage): new Chemical earthing is recommended to be installed with looping through a proper Earthing DB in UPS room/Electrical panel room.",
@@ -190,7 +175,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "faulty_earth_resistance",
-    sNo: 10,
+    sNo: 9,
     shortName: "Faulty Earthing Resistance",
     recommendationText:
       "Earthing resistance is observed too high. New Earthing is recommended.",
@@ -207,7 +192,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "load_enhancement",
-    sNo: 11,
+    sNo: 10,
     shortName: "Load Enhancement",
     recommendationText:
       "Connected load is found to be more than Sanctioned load: hence Sanctioned load be enhanced to minimum Connected Load value (refer load sheets) to avoid penalty imposition by EB authorities.",
@@ -221,7 +206,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "1ph_to_3ph",
-    sNo: 12,
+    sNo: 11,
     shortName: "1-ph to 3-ph Upgrade",
     recommendationText:
       "It is recommended to upgrade Single phase to Three phase, as per connected load of the branch.",
@@ -235,7 +220,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "pf_penalty",
-    sNo: 13,
+    sNo: 12,
     shortName: "PF Penalty",
     recommendationText:
       "PF Penalty is imposed on the branch, which is majorly caused by inductive loads increasing the reactive and apparent power. Installation or reconfiguration of appropriately sized PF controller/APFC is recommended by empaneled competent A class contractor.",
@@ -249,7 +234,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "voltage_high",
-    sNo: 14,
+    sNo: 13,
     shortName: "Voltage High",
     recommendationText:
       "High Voltage observed in Main supply — to be rectified by installing Mainline Stabilizer as per connected load.",
@@ -268,7 +253,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "voltage_low",
-    sNo: 15,
+    sNo: 14,
     shortName: "Voltage Low",
     recommendationText:
       "Low Voltage observed in Main supply — to be rectified by installing Mainline Stabilizer as per connected load. This also be reported to EB.",
@@ -287,7 +272,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "main_supply_cable",
-    sNo: 16,
+    sNo: 15,
     shortName: "Main Supply Cable Size",
     recommendationText:
       "Main Electrical Supply cable from EB is observed to be undersized as per connected load. This be reported to EB and appropriate Cable sizing be ensured by the EB.",
@@ -301,7 +286,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "dg_no_acoustic",
-    sNo: 17,
+    sNo: 16,
     shortName: "DG No Acoustic Enclosure",
     recommendationText:
       "DG is found to be installed without soundproofing, which creates Sound pollution and makes it prone to rusting and inefficiency due to no Acoustic enclosure. Acoustic enclosure is recommended.",
@@ -315,7 +300,7 @@ const SEED: AutoRecommendation[] = [
   },
   {
     id: "ac_not_working",
-    sNo: 18,
+    sNo: 17,
     shortName: "AC Not Working",
     recommendationText:
       "ACs found defunct be repaired by AMC holder or replaced, and ensured to be run via standard stabilizers (refer AC details).",
