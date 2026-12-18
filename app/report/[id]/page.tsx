@@ -1,5 +1,6 @@
 "use client";
 import React, { useEffect } from "react";
+import { useBankMaster } from "@/lib/data/banks";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface CheckRow { type: "row"; sr: string; item: string; result: string; remark: string }
@@ -399,6 +400,10 @@ const SaveEarthLogo = () => (
 export default function AuditReportPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = React.use(params);
   const d = AUDIT_DATA[id] ?? SAMPLE;
+  const [banks] = useBankMaster();
+  const bankIfsc = d.ifsc.slice(0, 4);
+  const bank = banks.find(b => b.ifscCode === bankIfsc)
+    ?? { name: d.bank, shortName: d.bank, brandColor: "#1a237e", logoUrl: null };
 
   useEffect(() => {
     document.title = `Electrical Audit Report – ${d.branchName} ${d.branchCode}`;
@@ -425,15 +430,14 @@ export default function AuditReportPage({ params }: { params: Promise<{ id: stri
 
             {/* LEFT COLUMN */}
             <div className="cover-left">
-              {/* Bank logo */}
-              <div className="sbi-logo-wrap">
-                <svg width="30" height="30" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
-                  <circle cx="16" cy="16" r="14" fill="#1a237e"/>
-                  <ellipse cx="16" cy="16" rx="9" ry="5" fill="none" stroke="#90caf9" strokeWidth="2.2"/>
-                  <circle cx="16" cy="16" r="4" fill="#fff"/>
-                </svg>
-                <span className="sbi-text">SBI</span>
-              </div>
+              {/* Bank logo — from Bank Master (Banking Structure → Banks) */}
+              {bank.logoUrl ? (
+                <img src={bank.logoUrl} alt={`${bank.name} logo`} style={{ maxWidth: "68mm", maxHeight: "26mm", objectFit: "contain", marginBottom: "7mm" }} />
+              ) : (
+                <div className="sbi-logo-wrap" style={{ background: bank.brandColor }}>
+                  <span className="sbi-text">{bank.shortName}</span>
+                </div>
+              )}
 
               <div className="cover-report-title">ELECTRICAL AUDIT REPORT</div>
               <div className="cover-year">2025-26</div>

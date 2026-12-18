@@ -1,5 +1,7 @@
 "use client";
 import React, { useState, useRef } from "react";
+import BankLogo from "@/components/banks/BankLogo";
+import { BankMaster, useBankMaster, readLogoFile, LOGO_ACCEPT, LOGO_MAX_BYTES } from "@/lib/data/banks";
 
 // ── UUID helper ────────────────────────────────────────────────────────────────
 const uuid = () => "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
@@ -7,45 +9,9 @@ const uuid = () => "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => 
   return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);
 });
 
-// ── Types ──────────────────────────────────────────────────────────────────────
-interface Bank {
-  id:         string;   // UUID — DB primary key
-  bankCode:   string;   // "BNK-001" — display reference code
-  name:       string;
-  code:       string;   // 4-char IFSC prefix e.g. SBIN
-  hq:         string;
-  state:      string;
-  branches:   number;
-  status:     "Active" | "Inactive";
-}
-
-// ── Seed — 16 banks with verified IFSC prefixes, HQ city & state ──────────────
-const mkB = (bankCode: string, name: string, code: string, hq: string, state: string): Bank => ({
-  id: uuid(), bankCode, name, code, hq, state, branches: 0, status: "Active",
-});
-
-const SEED: Bank[] = [
-  mkB("BNK-001", "State Bank of India",     "SBIN", "Mumbai",      "Maharashtra"),
-  mkB("BNK-002", "HDFC Bank",               "HDFC", "Mumbai",      "Maharashtra"),
-  mkB("BNK-003", "ICICI Bank",              "ICIC", "Mumbai",      "Maharashtra"),
-  mkB("BNK-004", "Axis Bank",               "UTIB", "Mumbai",      "Maharashtra"),
-  mkB("BNK-005", "Bank of Baroda",          "BARB", "Vadodara",    "Gujarat"),
-  mkB("BNK-006", "Punjab National Bank",    "PUNB", "New Delhi",   "Delhi"),
-  mkB("BNK-007", "Canara Bank",             "CNRB", "Bengaluru",   "Karnataka"),
-  mkB("BNK-008", "Union Bank of India",     "UBIN", "Mumbai",      "Maharashtra"),
-  mkB("BNK-009", "Bank of India",           "BKID", "Mumbai",      "Maharashtra"),
-  mkB("BNK-010", "Bank of Maharashtra",     "MAHB", "Pune",        "Maharashtra"),
-  mkB("BNK-011", "Central Bank of India",   "CBIN", "Mumbai",      "Maharashtra"),
-  mkB("BNK-012", "Indian Bank",             "IDIB", "Chennai",     "Tamil Nadu"),
-  mkB("BNK-013", "IDBI Bank",               "IBKL", "Mumbai",      "Maharashtra"),
-  mkB("BNK-014", "Kotak Mahindra Bank",     "KKBK", "Mumbai",      "Maharashtra"),
-  mkB("BNK-015", "IndusInd Bank",           "INDB", "Pune",        "Maharashtra"),
-  mkB("BNK-016", "Yes Bank",                "YESB", "Mumbai",      "Maharashtra"),
-];
-
 // branches is a derived count from the branches table — NOT a user-editable field
-type FormData = Omit<Bank, "id" | "bankCode" | "branches">;
-const EMPTY: FormData = { name:"", code:"", hq:"", state:"", status:"Active" };
+type FormData = Omit<BankMaster, "id" | "bankCode" | "branches">;
+const EMPTY: FormData = { name:"", shortName:"", ifscCode:"", hq:"", state:"", status:"Active", brandColor:"#2563eb", logoUrl:null };
 const STATUSES = ["All Status","Active","Inactive"];
 const PAGE_SIZE = 10;
 
@@ -89,7 +55,14 @@ const LBL: React.CSSProperties = { display:"block", fontSize:10, fontWeight:700,
 const INP: React.CSSProperties = { width:"100%", border:"1px solid #e5e7eb", borderRadius:8, padding:"8px 11px", fontSize:13, color:"#374151", outline:"none", boxSizing:"border-box" as const, background:"#fff" };
 
 export default function BanksPage() {
-  const [rows,    setRows]    = useState<Bank[]>(SEED);
+  const [rows,    updateBanks] = useBankMaster();
+  /** Applies and persists a change; returns false (and shows why) if it could not be saved. */
+  const setRows = (fn: (rs: BankMaster[]) => BankMaster[]): boolean => {
+    try { updateBanks(fn(rows)); setLogoError(null); return true; }
+    catch (err) { setLogoError(err instanceof Error ? err.message : "Could not save bank."); return false; }
+  };
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
   const [form,    setForm]    = useState<FormData>({ ...EMPTY });
   const [editId,  setEditId]  = useState<string | null>(null);
   const [search,  setSearch]  = useState("");
@@ -99,8 +72,8 @@ export default function BanksPage() {
   const formRef = useRef<HTMLDivElement>(null);
 
   const downloadCSV = () => {
-    const headers = ["Code","Bank Name","IFSC Prefix","HQ City","HQ State","Status"];
-    const csvRows = rows.map(r => [r.bankCode, `"${r.name.replace(/"/g,'""')}"`, r.code, r.hq, r.state, r.status]);
+    const headers = ["Code","Bank Name","Short Name","IFSC Prefix","HQ City","HQ State","Logo","Status"];
+    const csvRows = rows.map(r => [r.bankCode, `"${r.name.replace(/"/g,'""')}"`, r.shortName, r.ifscCode, r.hq, r.state, r.logoUrl ? "Yes" : "No", r.status]);
     const csv = [headers.join(","), ...csvRows.map(r => r.join(","))].join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type:"text/csv" }));
@@ -112,7 +85,7 @@ export default function BanksPage() {
 
   const filtered = rows.filter(r => {
     const q = search.toLowerCase();
-    return (!q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q) || r.bankCode.toLowerCase().includes(q) || r.hq.toLowerCase().includes(q) || r.state.toLowerCase().includes(q))
+    return (!q || r.name.toLowerCase().includes(q) || r.ifscCode.toLowerCase().includes(q) || r.bankCode.toLowerCase().includes(q) || r.hq.toLowerCase().includes(q) || r.state.toLowerCase().includes(q))
       && (statusF === "All Status" || r.status === statusF);
   });
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -141,10 +114,12 @@ export default function BanksPage() {
     setForm(f => ({ ...f, [k]: e.target.value }));
 
   const handleSave = () => {
-    if (!form.name.trim() || form.code.length !== 4) return;
+    if (!form.name.trim() || form.ifscCode.length !== 4) return;
+    const data: FormData = { ...form, name: form.name.trim(), shortName: form.shortName.trim() || form.ifscCode };
+    let saved: boolean;
     if (editId) {
       // branches is derived — preserve existing count, only update form fields
-      setRows(rs => rs.map(r => r.id === editId ? { ...r, ...form } : r));
+      saved = setRows(rs => rs.map(r => r.id === editId ? { ...r, ...data } : r));
     } else {
       const maxNum = rows.reduce((m, r) => {
         const n = parseInt(r.bankCode.replace("BNK-",""), 10);
@@ -152,22 +127,51 @@ export default function BanksPage() {
       }, 0);
       const newCode = `BNK-${String(maxNum + 1).padStart(3, "0")}`;
       // branches: 0 — will be updated via the Branches module (FK relationship)
-      setRows(rs => [...rs, { id: uuid(), bankCode: newCode, branches: 0, ...form }]);
+      saved = setRows(rs => [...rs, { id: uuid(), bankCode: newCode, branches: 0, ...data }]);
     }
+    if (!saved) return;   // keep the form so the user can pick a smaller logo
     setForm({ ...EMPTY });
     setEditId(null);
   };
 
-  const handleEdit   = (r: Bank) => {
-    setForm({ name:r.name, code:r.code, hq:r.hq, state:r.state, status:r.status });
+  const handleLogoPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const logoUrl = await readLogoFile(file);
+      setForm(f => ({ ...f, logoUrl }));
+      setLogoError(null);
+    } catch (err) {
+      setLogoError(err instanceof Error ? err.message : "Could not read the logo file.");
+    }
+  };
+
+  const payload = {
+    id:         editId ? editRow?.id       : "(uuid — auto-generated on save)",
+    bankCode:   editId ? editRow?.bankCode : "(e.g. BNK-019 — auto-assigned)",
+    name:       form.name      || "(empty)",
+    shortName:  form.shortName || form.ifscCode || "(empty)",
+    ifscCode:   form.ifscCode  || "(empty)",
+    hq:         form.hq        || "(empty)",
+    state:      form.state     || "(empty)",
+    brandColor: form.brandColor,
+    logoKey:    form.logoUrl ? "banks/{id}/logo.{ext} — uploaded via POST /api/v1/banks/{id}/logo" : null,
+    branches:   "(derived — count of branches linked to this bank)",
+    status:     form.status,
+  };
+
+  const handleEdit   = (r: BankMaster) => {
+    setForm({ name:r.name, shortName:r.shortName, ifscCode:r.ifscCode, hq:r.hq, state:r.state, status:r.status, brandColor:r.brandColor, logoUrl:r.logoUrl });
+    setLogoError(null);
     setEditId(r.id);
     // Scroll form panel into view — works correctly inside any scroll container
     setTimeout(() => formRef.current?.scrollIntoView({ behavior:"smooth", block:"start" }), 50);
   };
-  const handleCancel = () => { setForm({ ...EMPTY }); setEditId(null); };
+  const handleCancel = () => { setForm({ ...EMPTY }); setEditId(null); setLogoError(null); };
   const toggleStatus = (id: string) => setRows(rs => rs.map(r => r.id===id ? { ...r, status: r.status==="Active"?"Inactive":"Active" } : r));
 
-  const codeValid = form.code.length === 0 || form.code.length === 4;
+  const codeValid = form.ifscCode.length === 0 || form.ifscCode.length === 4;
 
   return (
     <div style={{ padding:"24px 0" }}>
@@ -183,12 +187,13 @@ export default function BanksPage() {
       </div>
 
       {/* Stats */}
-      <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:12, margin:"16px 0 20px" }}>
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(5,1fr)", gap:12, margin:"16px 0 20px" }}>
         {[
           { label:"Total Banks",    value: rows.length,                                  color:"#2563eb", bg:"#eff6ff", icon:"ri-bank-line",            border:"#2563eb" },
           { label:"Active",         value: rows.filter(r=>r.status==="Active").length,   color:"#16a34a", bg:"#f0fdf4", icon:"ri-checkbox-circle-line", border:"#16a34a" },
           { label:"Inactive",       value: rows.filter(r=>r.status==="Inactive").length, color:"#dc2626", bg:"#fef2f2", icon:"ri-close-circle-line",    border:"#dc2626" },
           { label:"States Covered",  value: new Set(rows.filter(r=>r.state).map(r=>r.state)).size, color:"#7c3aed", bg:"#f5f3ff", icon:"ri-map-pin-2-line", border:"#7c3aed" },
+          { label:"Logo Missing",    value: rows.filter(r=>!r.logoUrl).length,           color:"#d97706", bg:"#fffbeb", icon:"ri-image-line",           border:"#d97706" },
         ].map(c => (
           <div key={c.label} style={{ background:"#fff", borderRadius:10, border:"1px solid #e5e7eb", padding:"13px 15px", display:"flex", alignItems:"center", gap:11, borderLeft:`4px solid ${c.border}`, boxShadow:"0 1px 3px rgba(0,0,0,0.05)" }}>
             <div style={{ width:36, height:36, borderRadius:9, background:c.bg, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
@@ -241,17 +246,64 @@ export default function BanksPage() {
             <div>
               <label style={LBL}>IFSC Bank Code (4 Characters) <span style={{ color:"#dc2626" }}>*</span></label>
               <input
-                value={form.code}
-                onChange={e => setForm(f => ({ ...f, code: e.target.value.toUpperCase().slice(0,4) }))}
+                value={form.ifscCode}
+                onChange={e => setForm(f => ({ ...f, ifscCode: e.target.value.toUpperCase().slice(0,4) }))}
                 placeholder="e.g. SBIN"
                 maxLength={4}
                 style={{ ...INP, fontFamily:"monospace", fontWeight:700, fontSize:15, letterSpacing:"0.12em",
-                  borderColor: !codeValid ? "#dc2626" : form.code.length === 4 ? "#16a34a" : "#e5e7eb" }}
+                  borderColor: !codeValid ? "#dc2626" : form.ifscCode.length === 4 ? "#16a34a" : "#e5e7eb" }}
               />
-              <div style={{ fontSize:10, marginTop:4, color: !codeValid ? "#dc2626" : form.code.length===4 ? "#16a34a" : "#9ca3af", fontWeight:600 }}>
-                {form.code.length}/4 characters
-                {form.code.length===4 && " ✓"}
+              <div style={{ fontSize:10, marginTop:4, color: !codeValid ? "#dc2626" : form.ifscCode.length===4 ? "#16a34a" : "#9ca3af", fontWeight:600 }}>
+                {form.ifscCode.length}/4 characters
+                {form.ifscCode.length===4 && " ✓"}
                 {!codeValid && " — must be exactly 4 alphabets"}
+              </div>
+            </div>
+
+            {/* Short name + brand colour */}
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+              <div>
+                <label style={LBL}>Short Name</label>
+                <input value={form.shortName}
+                  onChange={e => setForm(f => ({ ...f, shortName: e.target.value.toUpperCase().slice(0,10) }))}
+                  placeholder={form.ifscCode || "e.g. SBI"} style={{ ...INP, fontWeight:700, letterSpacing:"0.04em" }}/>
+              </div>
+              <div>
+                <label style={LBL}>Brand Colour</label>
+                <div style={{ display:"flex", alignItems:"center", gap:6, border:"1px solid #e5e7eb", borderRadius:8, padding:"4px 6px" }}>
+                  <input type="color" value={form.brandColor} onChange={e => setForm(f => ({ ...f, brandColor: e.target.value }))}
+                    aria-label="Brand colour" style={{ width:28, height:26, border:"none", padding:0, background:"transparent", cursor:"pointer" }}/>
+                  <span style={{ fontSize:12, fontFamily:"monospace", color:"#374151" }}>{form.brandColor}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Bank logo — single source for report templates & printed reports */}
+            <div>
+              <label style={LBL}>Bank Logo</label>
+              <input ref={logoInputRef} type="file" accept={LOGO_ACCEPT} onChange={handleLogoPick} style={{ display:"none" }}/>
+              {form.logoUrl ? (
+                <div style={{ display:"flex", alignItems:"center", gap:10, border:"1px solid #e5e7eb", borderRadius:10, padding:10, background:"#fafafa" }}>
+                  <BankLogo bank={{ name:form.name || "Bank", shortName:form.shortName || form.ifscCode || "BANK", brandColor:form.brandColor, logoUrl:form.logoUrl }} size={44}/>
+                  <div style={{ flex:1, fontSize:11, color:"#16a34a", fontWeight:700, display:"flex", alignItems:"center", gap:4 }}>
+                    <i className="ri-checkbox-circle-fill"/>Logo ready
+                  </div>
+                  <button onClick={() => logoInputRef.current?.click()} style={{ fontSize:11, fontWeight:700, color:"#2563eb", background:"#eff6ff", border:"1px solid #bfdbfe", borderRadius:6, padding:"4px 9px", cursor:"pointer" }}>Replace</button>
+                  <button onClick={() => setForm(f => ({ ...f, logoUrl:null }))} aria-label="Remove logo" style={{ width:26, height:26, color:"#dc2626", background:"#fef2f2", border:"1px solid #fecaca", borderRadius:6, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}>
+                    <i className="ri-delete-bin-line" style={{ fontSize:12 }}/>
+                  </button>
+                </div>
+              ) : (
+                <button onClick={() => logoInputRef.current?.click()}
+                  style={{ width:"100%", border:"2px dashed #cbd5e1", borderRadius:10, padding:"14px 10px", background:"#f8fafc", cursor:"pointer", display:"flex", flexDirection:"column", alignItems:"center", gap:4 }}>
+                  <i className="ri-image-add-line" style={{ fontSize:22, color:"#64748b" }}/>
+                  <span style={{ fontSize:12, fontWeight:700, color:"#334155" }}>Upload bank logo</span>
+                  <span style={{ fontSize:10, color:"#94a3b8" }}>PNG / SVG with transparent background · max {LOGO_MAX_BYTES / 1024} KB</span>
+                </button>
+              )}
+              <div style={{ fontSize:10, color: logoError ? "#dc2626" : "#9ca3af", marginTop:5, display:"flex", gap:4, alignItems:"flex-start" }}>
+                <i className={logoError ? "ri-error-warning-line" : "ri-information-line"} style={{ fontSize:11, marginTop:1 }}/>
+                {logoError ?? "Used automatically on report templates and printed report covers / headers."}
               </div>
             </div>
 
@@ -291,8 +343,8 @@ export default function BanksPage() {
             {/* Save button */}
             <button
               onClick={handleSave}
-              disabled={!form.name.trim() || form.code.length !== 4}
-              style={{ width:"100%", padding:"10px", borderRadius:8, border:"none", background: (!form.name.trim() || form.code.length!==4) ? "#9ca3af" : editId ? "#2563eb" : "#16a34a", color:"#fff", cursor: (!form.name.trim() || form.code.length!==4) ? "not-allowed":"pointer", fontWeight:700, fontSize:13, marginTop:2, display:"flex", alignItems:"center", justifyContent:"center", gap:7 }}>
+              disabled={!form.name.trim() || form.ifscCode.length !== 4}
+              style={{ width:"100%", padding:"10px", borderRadius:8, border:"none", background: (!form.name.trim() || form.ifscCode.length!==4) ? "#9ca3af" : editId ? "#2563eb" : "#16a34a", color:"#fff", cursor: (!form.name.trim() || form.ifscCode.length!==4) ? "not-allowed":"pointer", fontWeight:700, fontSize:13, marginTop:2, display:"flex", alignItems:"center", justifyContent:"center", gap:7 }}>
               <i className={editId ? "ri-save-line" : "ri-add-circle-line"}/>
               {editId ? "Update Bank" : "Save Bank"}
             </button>
@@ -313,17 +365,8 @@ export default function BanksPage() {
             <span style={{ fontSize:10, color:"#3d444d", fontWeight:600, letterSpacing:"0.05em" }}>application/json</span>
             <button
               onClick={() => {
-                const payload = JSON.stringify({
-                  id:       editId ? editRow?.id        : "(uuid — auto-generated on save)",
-                  bankCode: editId ? editRow?.bankCode  : "(e.g. BNK-017 — auto-assigned)",
-                  name:     form.name    || "(empty)",
-                  code:     form.code    || "(empty)",
-                  hq:       form.hq      || "(empty)",
-                  state:    form.state   || "(empty)",
-                  branches: "(derived — count of branches linked to this bank)",
-                  status:   form.status,
-                }, null, 2);
-                navigator.clipboard.writeText(payload).then(() => {
+                const json = JSON.stringify(payload, null, 2);
+                navigator.clipboard.writeText(json).then(() => {
                   setCopied(true);
                   setTimeout(() => setCopied(false), 2000);
                 });
@@ -336,16 +379,7 @@ export default function BanksPage() {
 
           {/* Highlighted JSON */}
           <pre style={{ margin:0, padding:"14px 16px", fontSize:11, background:"#0d1117", overflowX:"auto", overflowY:"auto", maxHeight:260, lineHeight:1.7, fontFamily:"'Space Grotesk', sans-serif" }}>
-{colorizeJson(JSON.stringify({
-  id:       editId ? editRow?.id        : "(uuid — auto-generated on save)",
-  bankCode: editId ? editRow?.bankCode  : "(e.g. BNK-017 — auto-assigned)",
-  name:     form.name    || "(empty)",
-  code:     form.code    || "(empty)",
-  hq:       form.hq      || "(empty)",
-  state:    form.state   || "(empty)",
-  branches: "(derived — count of branches linked to this bank)",
-  status:   form.status,
-}, null, 2))}
+{colorizeJson(JSON.stringify(payload, null, 2))}
           </pre>
         </div>
 
@@ -403,10 +437,16 @@ export default function BanksPage() {
                           <span style={{ fontSize:11, fontWeight:700, color:"#374151", background:"#f3f4f6", borderRadius:5, padding:"2px 8px", fontFamily:"monospace" }}>{r.bankCode}</span>
                         </td>
                         <td style={TD}>
-                          <div style={{ fontWeight:700, color:"#111827" }}>{r.name}</div>
+                          <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+                            <BankLogo bank={r} size={32}/>
+                            <div>
+                              <div style={{ fontWeight:700, color:"#111827" }}>{r.name}</div>
+                              {!r.logoUrl && <div style={{ fontSize:10, color:"#d97706", fontWeight:600 }}>Logo missing</div>}
+                            </div>
+                          </div>
                         </td>
                         <td style={{ ...TD, textAlign:"center" }}>
-                          <span style={{ fontSize:13, fontWeight:800, color:"#2563eb", background:"#dbeafe", borderRadius:6, padding:"3px 10px", fontFamily:"monospace", letterSpacing:"0.08em" }}>{r.code}</span>
+                          <span style={{ fontSize:13, fontWeight:800, color:"#2563eb", background:"#dbeafe", borderRadius:6, padding:"3px 10px", fontFamily:"monospace", letterSpacing:"0.08em" }}>{r.ifscCode}</span>
                         </td>
                         <td style={{ ...TD, fontSize:12, color:"#6b7280" }}>{r.hq}</td>
                         <td style={{ ...TD, fontSize:12, color:"#6b7280" }}>{r.state}</td>

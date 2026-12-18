@@ -3,68 +3,27 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import BankLogo from "@/components/banks/BankLogo";
+import { CONDITION_LABELS, STATUS_CFG, TYPE_COLORS as MODEL_TYPE_COLORS, TYPE_LABELS as MODEL_TYPE_LABELS, blocksForBank, printedBlockTitles, settingsForBank } from "../../_shared/model";
+import { useTemplateViews } from "../../_shared/useTemplates";
 
-// ── Shared seed (mirrors listing page) ────────────────────────────────────────
-interface ReportTemplate {
-  id: string; bank: string; bankCode: string; bankColor: string;
-  name: string; description: string;
-  status: "Active" | "Draft" | "Archived";
-  version: string; circle: string;
-  blocksCount: number; questionsCount: number; timesUsed: number;
-  createdOn: string; tags: string[];
-}
-const SEED: ReportTemplate[] = [
-  { id:"RT-001", bank:"State Bank of India",   bankCode:"SBI",  bankColor:"#1a3c8f", name:"SBI Standard Branch Report",           description:"Full 14-page electrical safety audit report for SBI urban and metro branches covering all annexures, load sheet and photo sections.", status:"Active",   version:"v2.1", circle:"SBI Gujarat Circle",    blocksCount:11, questionsCount:33, timesUsed:42, createdOn:"15 Jan 2024", tags:["Cover Page","Annexure I–III","Load Sheet","Photos"] },
-  { id:"RT-006", bank:"State Bank of India",   bankCode:"SBI",  bankColor:"#1a3c8f", name:"SBI Rural Branch Lite Report",         description:"Simplified report template for SBI rural branches — excludes Annexure III (ATM) and condenses load sheet.",                          status:"Draft",    version:"v1.0", circle:"SBI Rajasthan Circle",  blocksCount:8,  questionsCount:22, timesUsed:0,  createdOn:"01 Nov 2023", tags:["Cover Page","Annexure I–II","Load Sheet"] },
-  { id:"RT-002", bank:"Bank of Baroda",        bankCode:"BOB",  bankColor:"#d97706", name:"BOB Branch Infrastructure Report",     description:"Tailored report for Bank of Baroda branch infrastructure audits. Includes DG, UPS, and electrical parameter sections.",              status:"Active",   version:"v1.5", circle:"BOB Gujarat Circle",    blocksCount:11, questionsCount:29, timesUsed:18, createdOn:"10 Mar 2024", tags:["Cover Page","Annexure I–II","UPS","DG Set"] },
-  { id:"RT-003", bank:"UCO Bank",              bankCode:"UCO",  bankColor:"#0f766e", name:"UCO Bank East Circle Report",          description:"Standard report template for UCO Bank eastern circle branches with regional compliance additions.",                                 status:"Active",   version:"v1.1", circle:"UCO East Circle",       blocksCount:10, questionsCount:27, timesUsed:9,  createdOn:"22 May 2024", tags:["Cover Page","Annexure I–III","Load Sheet"] },
-  { id:"RT-004", bank:"Canara Bank",           bankCode:"CNRB", bankColor:"#15803d", name:"Canara Bank Standard Audit Report",   description:"Canara Bank standard report with full annexure suite and photographic evidence sections.",                                          status:"Archived", version:"v1.0", circle:"Canara South Circle",   blocksCount:9,  questionsCount:24, timesUsed:6,  createdOn:"05 Aug 2023", tags:["Cover Page","Annexure I–II","Photos"] },
-];
-
-// ── Blocks ────────────────────────────────────────────────────────────────────
-interface BlockItem  { id:string; label:string; visible:boolean }
-interface ReportBlock { id:string; title:string; subtitle:string; icon:string; color:string; bg:string; type:"fixed"|"questions"|"images"|"table"; visible:boolean; items:BlockItem[] }
-
-const ALL_BLOCKS: ReportBlock[] = [
-  { id:"cover",      title:"Cover Page",                          subtitle:"Branch identity, FY, audit date, company branding",                       icon:"ri-file-shield-2-line",  color:"#2563eb", bg:"#eff6ff", type:"fixed",     visible:true,  items:[{id:"c1",label:"Bank Name",visible:true},{id:"c2",label:"Branch Name",visible:true},{id:"c3",label:"Branch Code",visible:true},{id:"c4",label:"Branch Address",visible:true},{id:"c5",label:"Financial Year",visible:true},{id:"c6",label:"Audit Date",visible:true},{id:"c7",label:"Auditor Name",visible:true},{id:"c8",label:"RBO",visible:true},{id:"c9",label:"AO (Area Office)",visible:true},{id:"c10",label:"LHO (Local Head Office)",visible:true},{id:"c11",label:"Company Logo & Address",visible:true}] },
-  { id:"attendance", title:"Attendance Sheet",                    subtitle:"Auditor and branch representative sign-in, designation and signature details", icon:"ri-contacts-book-2-line", color:"#4f46e5", bg:"#eef2ff", type:"fixed",     visible:true,  items:[{id:"at1",label:"Auditor Name",visible:true},{id:"at2",label:"Auditor Designation",visible:true},{id:"at3",label:"Auditor Employee / PF No.",visible:true},{id:"at4",label:"Branch Manager Name",visible:true},{id:"at5",label:"Branch Manager PF No.",visible:true},{id:"at6",label:"Branch Manager Contact No.",visible:true},{id:"at7",label:"Date of Visit",visible:true},{id:"at8",label:"Time In",visible:true},{id:"at9",label:"Time Out",visible:true},{id:"at10",label:"Branch Representative Name",visible:true},{id:"at11",label:"Branch Representative Designation",visible:true},{id:"at12",label:"Auditor Signature",visible:true},{id:"at13",label:"Branch Manager Signature",visible:true}] },
-  { id:"annexure1",  title:"Annexure I — Electrical Safety Audit",subtitle:"Branch metadata: load, area, controllers, UPS & DG details",              icon:"ri-file-list-2-line",   color:"#0891b2", bg:"#ecfeff", type:"fixed",     visible:true,  items:[{id:"a1",label:"Branch Code / Name",visible:true},{id:"a2",label:"Address",visible:true},{id:"a3",label:"BM's PF No., Name and Contact",visible:true},{id:"a4",label:"Sanctioned Load (KW/KVA)",visible:true},{id:"a5",label:"Connected Load (KW/KVA)",visible:true},{id:"a6",label:"Monthly Energy Bill Amount",visible:true},{id:"a7",label:"Tonnage of Air-Conditioners (TR)",visible:true},{id:"a8",label:"Area of Branch / Office (Sq. Ft.)",visible:true},{id:"a9",label:"UPS Details",visible:true},{id:"a10",label:"Generator Details",visible:true}] },
-  { id:"annexure2",  title:"Annexure II — Audit Questions",       subtitle:"Main compliance checklist: Yes/No and Observations/Remarks",               icon:"ri-questionnaire-line", color:"#7c3aed", bg:"#f5f3ff", type:"questions", visible:true,  items:[{id:"q1",label:"MCCBs/MCBs/ELCBs with proper rating",visible:true},{id:"q2",label:"Light & emergency light in electrical rooms",visible:true},{id:"q3",label:"Pump/DG/UPS rooms maintained dry and clean",visible:true},{id:"q4",label:"Water seepage near electrical panels",visible:true},{id:"q5",label:"Earthing pits properly maintained",visible:true},{id:"q6",label:"Preventive maintenance by licensed electrician",visible:true},{id:"q7",label:"PF panel of appropriate rating installed",visible:true},{id:"q8",label:"Fire Protection / Fire Extinguishers",visible:true},{id:"q9",label:"DG set recorded in equipment details",visible:true},{id:"q10",label:"Load distributed in all 3 phases",visible:true}] },
-  { id:"annexure3",  title:"Annexure III — Onsite ATM",           subtitle:"ATM-specific electrical and safety compliance questions",                   icon:"ri-bank-card-line",     color:"#0369a1", bg:"#f0f9ff", type:"questions", visible:true,  items:[{id:"atm1",label:"Fire detector connected to branch AFDS",visible:true},{id:"atm2",label:"MCCB/MCB/ELCB provided and in working condition",visible:true},{id:"atm3",label:"AC units provided with timer circuit device",visible:true},{id:"atm4",label:"Main supply switch/MCB marked for ATM cutoff",visible:true},{id:"atm5",label:"No cooking stove / heater coil in ATM",visible:true}] },
-  { id:"ups",        title:"UPS Details",                         subtitle:"UPS/Inverter table, battery specs and live parameter readings",              icon:"ri-battery-charge-line",color:"#15803d", bg:"#f0fdf4", type:"table",     visible:true,  items:[{id:"ups1",label:"UPS / Inverter Capacity Table",visible:true},{id:"ups2",label:"UPS Parameters (Voltage, Current, Frequency)",visible:true}] },
-  { id:"meter",      title:"Meter Details & Electrical Parameters",subtitle:"Meter info, voltage readings, current readings and power factor",          icon:"ri-dashboard-3-line",   color:"#b45309", bg:"#fffbeb", type:"table",     visible:true,  items:[{id:"m1",label:"Meter Details",visible:true},{id:"m2",label:"Voltage Readings",visible:true},{id:"m3",label:"Current Readings",visible:true},{id:"m4",label:"Power Factor (PF)",visible:true}] },
-  { id:"dg",         title:"DG Set Details",                      subtitle:"Diesel generator specifications, observations and safety standards",         icon:"ri-plug-line",          color:"#6b21a8", bg:"#faf5ff", type:"table",     visible:true,  items:[{id:"dg1",label:"DG Set — Hired or Owned",visible:true},{id:"dg2",label:"DG Set Capacity (KVA)",visible:true},{id:"dg3",label:"DG Set Make (OEM)",visible:true},{id:"dg4",label:"Acoustic Enclosure Provided",visible:true}] },
-  { id:"loadsheet",  title:"Branch Load Sheet",                   subtitle:"Equipment-wise load calculation grouped by category",                       icon:"ri-table-2",            color:"#0f766e", bg:"#f0fdfa", type:"table",     visible:true,  items:[{id:"ls1",label:"Lighting Load",visible:true},{id:"ls2",label:"Fan Load",visible:true},{id:"ls3",label:"UPS Load",visible:true},{id:"ls4",label:"Air Conditioning Load",visible:true},{id:"ls5",label:"Power Load",visible:true},{id:"ls6",label:"Total Connected Load Summary",visible:true}] },
-  { id:"photos",     title:"Photographic Overview",               subtitle:"Audit observations with risk classification and photo evidence",             icon:"ri-camera-lens-line",   color:"#be123c", bg:"#fff1f2", type:"images",    visible:true,  items:[{id:"po1",label:"LOW RISK — Observations & Photographs",visible:true},{id:"po2",label:"MEDIUM RISK — Observations & Photographs",visible:true},{id:"po3",label:"HIGH RISK — Observations & Photographs",visible:true},{id:"po4",label:"Signatures",visible:true}] },
-  { id:"ebill",      title:"Electricity Bill Image",              subtitle:"Scanned copy of latest electricity bill submitted at branch",               icon:"ri-receipt-line",       color:"#ca8a04", bg:"#fefce8", type:"images",    visible:true,  items:[{id:"eb1",label:"Electricity Bill Scan / Photo",visible:true}] },
-  { id:"samplepics", title:"Sample Images",                       subtitle:"Location-wise photographs captured during the audit visit",                  icon:"ri-image-2-line",       color:"#475569", bg:"#f8fafc", type:"images",    visible:true,  items:[{id:"si1",label:"Branch Front Photo",visible:true},{id:"si2",label:"UPS Room Photo",visible:true},{id:"si3",label:"Main Panel Photo",visible:true},{id:"si4",label:"Fire Extinguishers Photo",visible:true}] },
-];
-
-const TYPE_LABELS: Record<ReportBlock["type"],string> = { fixed:"Fields", questions:"Questions", images:"Images", table:"Table" };
-const TYPE_COLORS: Record<ReportBlock["type"],{bg:string;color:string}> = {
-  fixed:     { bg:"#dbeafe", color:"#1d4ed8" },
-  questions: { bg:"#ede9fe", color:"#7c3aed" },
-  images:    { bg:"#fce7f3", color:"#be185d" },
-  table:     { bg:"#d1fae5", color:"#065f46" },
-};
-const STATUS_CFG = {
-  Active:   { color:"#16a34a", bg:"#f0fdf4", border:"#bbf7d0" },
-  Draft:    { color:"#d97706", bg:"#fffbeb", border:"#fcd34d" },
-  Archived: { color:"#6b7280", bg:"#f3f4f6", border:"#e5e7eb" },
-};
+const TYPE_LABELS = MODEL_TYPE_LABELS;
+const TYPE_COLORS = MODEL_TYPE_COLORS;
 
 export default function ViewReportTemplatePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
 
-  const tpl = SEED.find(s => s.id === id) ?? SEED[0];
+  const views = useTemplateViews();
+  const tpl = views.find(s => s.id === id) ?? views[0];
   const sc  = STATUS_CFG[tpl.status];
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const toggle = (bid: string) => setExpanded(p => ({ ...p, [bid]: !p[bid] }));
 
-  // Show all blocks for full template; archived/draft may hide some
-  const blocks = ALL_BLOCKS;
+  // GET /api/v1/report-templates/:id will return the saved blocks; until then show the bank preset.
+  const blocks   = blocksForBank(tpl.bankIfsc);
+  const printed  = printedBlockTitles(blocks, settingsForBank(tpl.bankIfsc).annexureNumbering);
   const visibleBlocks = blocks.filter(b => b.visible).length;
 
   return (
@@ -103,9 +62,7 @@ export default function ViewReportTemplatePage() {
           <div style={{ height:4, background:tpl.bankColor }}/>
           <div style={{ padding:"24px 28px" }}>
             <div style={{ display:"flex", alignItems:"flex-start", gap:18 }}>
-              <div style={{ width:56, height:56, borderRadius:14, background:tpl.bankColor, color:"#fff", fontSize:13, fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, letterSpacing:"0.03em" }}>
-                {tpl.bankCode}
-              </div>
+              <BankLogo bank={tpl.bankMaster} size={56}/>
               <div style={{ flex:1, minWidth:0 }}>
                 <div style={{ display:"flex", alignItems:"flex-start", justifyContent:"space-between", gap:12, flexWrap:"wrap" as const }}>
                   <div>
@@ -165,7 +122,7 @@ export default function ViewReportTemplatePage() {
           </span>
           {blocks.filter(b=>b.visible).map((b,i) => (
             <span key={b.id} style={{ display:"flex", alignItems:"center", gap:5, fontSize:11, fontWeight:600, color:b.color, background:b.bg, borderRadius:7, padding:"3px 10px", border:`1px solid ${b.color}22` }}>
-              <span style={{ fontSize:9, fontWeight:800, opacity:0.5 }}>P{i+1}</span>{b.title}
+              <span style={{ fontSize:9, fontWeight:800, opacity:0.5 }}>P{i+1}</span>{printed[b.id]}
             </span>
           ))}
         </div>
@@ -187,7 +144,8 @@ export default function ViewReportTemplatePage() {
                   </div>
                   <div style={{ flex:1, minWidth:0 }}>
                     <div style={{ display:"flex", alignItems:"center", gap:7, flexWrap:"wrap" as const }}>
-                      <span style={{ fontSize:13, fontWeight:700, color:block.visible?"#111827":"#9ca3af" }}>{block.title}</span>
+                      <span style={{ fontSize:13, fontWeight:700, color:block.visible?"#111827":"#9ca3af" }}>{printed[block.id]}</span>
+                      {block.condition !== "ALWAYS" && <span style={{ fontSize:10, fontWeight:700, color:"#b45309", background:"#fffbeb", borderRadius:20, padding:"2px 8px" }}>{CONDITION_LABELS[block.condition]}</span>}
                       <span style={{ fontSize:10, fontWeight:700, borderRadius:20, padding:"2px 8px", color:tc.color, background:tc.bg }}>{TYPE_LABELS[block.type]}</span>
                       {!block.visible && <span style={{ fontSize:10, fontWeight:700, color:"#9ca3af", background:"#f3f4f6", borderRadius:20, padding:"2px 8px" }}>Hidden</span>}
                     </div>

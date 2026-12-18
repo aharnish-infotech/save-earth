@@ -3,108 +3,13 @@
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import BankLogo from "@/components/banks/BankLogo";
+import { TemplateView, useTemplateViews } from "./_shared/useTemplates";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-interface ReportTemplate {
-  id: string;
-  bank: string;
-  bankCode: string;
-  bankColor: string;
-  name: string;
-  description: string;
-  status: "Active" | "Draft" | "Archived";
-  version: string;
-  circle: string;
-  blocksCount: number;
-  questionsCount: number;
-  timesUsed: number;
-  createdOn: string;
-  tags: string[];
-}
-
-// ── Seed data ─────────────────────────────────────────────────────────────────
-const SEED: ReportTemplate[] = [
-  {
-    id: "RT-001",
-    bank: "State Bank of India",
-    bankCode: "SBI",
-    bankColor: "#1a3c8f",
-    name: "SBI Standard Branch Report",
-    description: "Full 14-page electrical safety audit report for SBI urban and metro branches covering all annexures, load sheet and photo sections.",
-    status: "Active",
-    version: "v2.1",
-    circle: "SBI Gujarat Circle",
-    blocksCount: 11,
-    questionsCount: 33,
-    timesUsed: 42,
-    createdOn: "15 Jan 2024",
-    tags: ["Cover Page", "Annexure I–III", "Load Sheet", "Photos"],
-  },
-  {
-    id: "RT-006",
-    bank: "State Bank of India",
-    bankCode: "SBI",
-    bankColor: "#1a3c8f",
-    name: "SBI Rural Branch Lite Report",
-    description: "Simplified report template for SBI rural branches — excludes Annexure III (ATM) and condenses load sheet.",
-    status: "Draft",
-    version: "v1.0",
-    circle: "SBI Rajasthan Circle",
-    blocksCount: 8,
-    questionsCount: 22,
-    timesUsed: 0,
-    createdOn: "01 Nov 2023",
-    tags: ["Cover Page", "Annexure I–II", "Load Sheet"],
-  },
-  {
-    id: "RT-002",
-    bank: "Bank of Baroda",
-    bankCode: "BOB",
-    bankColor: "#d97706",
-    name: "BOB Branch Infrastructure Report",
-    description: "Tailored report for Bank of Baroda branch infrastructure audits. Includes DG, UPS, and electrical parameter sections.",
-    status: "Active",
-    version: "v1.5",
-    circle: "BOB Gujarat Circle",
-    blocksCount: 11,
-    questionsCount: 29,
-    timesUsed: 18,
-    createdOn: "10 Mar 2024",
-    tags: ["Cover Page", "Annexure I–II", "UPS", "DG Set"],
-  },
-  {
-    id: "RT-003",
-    bank: "UCO Bank",
-    bankCode: "UCO",
-    bankColor: "#0f766e",
-    name: "UCO Bank East Circle Report",
-    description: "Standard report template for UCO Bank eastern circle branches with regional compliance additions.",
-    status: "Active",
-    version: "v1.1",
-    circle: "UCO East Circle",
-    blocksCount: 10,
-    questionsCount: 27,
-    timesUsed: 9,
-    createdOn: "22 May 2024",
-    tags: ["Cover Page", "Annexure I–III", "Load Sheet"],
-  },
-  {
-    id: "RT-004",
-    bank: "Canara Bank",
-    bankCode: "CNRB",
-    bankColor: "#15803d",
-    name: "Canara Bank Standard Audit Report",
-    description: "Canara Bank standard report with full annexure suite and photographic evidence sections.",
-    status: "Archived",
-    version: "v1.0",
-    circle: "Canara South Circle",
-    blocksCount: 9,
-    questionsCount: 24,
-    timesUsed: 6,
-    createdOn: "05 Aug 2023",
-    tags: ["Cover Page", "Annexure I–II", "Photos"],
-  },
-];
+// Templates are joined with the live Bank Master so names, colours and logos
+// always match Banking Structure → Banks.
+type ReportTemplate = TemplateView;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const STATUS_CFG: Record<ReportTemplate["status"], { color: string; bg: string; border: string }> = {
@@ -120,13 +25,15 @@ export default function ReportTemplatePage() {
   const [viewMode,   setViewMode]   = useState<"Grid"|"List">("Grid");
   const [expanded,   setExpanded]   = useState<Record<string, boolean>>({});
 
+  const SEED = useTemplateViews();
+
   const filtered = useMemo(() => {
     return SEED.filter(t => {
       const matchQ = !search || t.name.toLowerCase().includes(search.toLowerCase()) || t.bank.toLowerCase().includes(search.toLowerCase());
       const matchF = filter === "All" || t.status === filter;
       return matchQ && matchF;
     });
-  }, [search, filter]);
+  }, [SEED, search, filter]);
 
   // Group by bank
   const grouped = useMemo(() => {
@@ -161,9 +68,7 @@ export default function ReportTemplatePage() {
           {/* Header row */}
           <div style={{ display:"flex", alignItems:"flex-start", justifyContent:"space-between", gap:8 }}>
             <div style={{ display:"flex", alignItems:"center", gap:10, minWidth:0 }}>
-              <div style={{ width:36, height:36, borderRadius:9, background:t.bankColor, color:"#fff", fontSize:10, fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, letterSpacing:"0.03em" }}>
-                {t.bankCode}
-              </div>
+              <BankLogo bank={t.bankMaster} size={36}/>
               <div style={{ minWidth:0 }}>
                 <div style={{ fontSize:13, fontWeight:700, color:"#111827", lineHeight:1.3 }}>{t.name}</div>
                 <div style={{ fontSize:11, color:"#9ca3af", marginTop:2, display:"flex", gap:6 }}>
@@ -253,9 +158,7 @@ export default function ReportTemplatePage() {
           style={{ transition:"background 0.1s" }}>
         <td style={TD}>
           <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-            <div style={{ width:32, height:32, borderRadius:8, background:t.bankColor, color:"#fff", fontSize:9, fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
-              {t.bankCode}
-            </div>
+            <BankLogo bank={t.bankMaster} size={32}/>
             <div>
               <div style={{ fontWeight:700, color:"#111827", fontSize:13 }}>{t.name}</div>
               <div style={{ fontSize:11, color:"#9ca3af" }}>{t.id} · {t.version}</div>
@@ -391,14 +294,11 @@ export default function ReportTemplatePage() {
       {/* Grid view — grouped by bank */}
       {viewMode === "Grid" && Object.entries(grouped).map(([bank, templates]) => {
         const bankColor = templates[0].bankColor;
-        const bankCode  = templates[0].bankCode;
         return (
           <div key={bank} style={{ marginBottom:28 }}>
             {/* Bank group header */}
             <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:14 }}>
-              <div style={{ width:34, height:34, borderRadius:9, background:bankColor, color:"#fff", fontSize:10, fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center" }}>
-                {bankCode}
-              </div>
+              <BankLogo bank={templates[0].bankMaster} size={34}/>
               <div>
                 <div style={{ fontSize:15, fontWeight:800, color:"var(--default-text-color)" }}>{bank}</div>
                 <div style={{ fontSize:11, color:"#9ca3af" }}>{templates.length} template{templates.length !== 1 ? "s" : ""}</div>
