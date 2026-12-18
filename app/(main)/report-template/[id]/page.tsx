@@ -4,16 +4,16 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import BankLogo from "@/components/banks/BankLogo";
-import { getCircleLevelLabel } from "@/lib/data/bank-circles";
+import { getLevelPath } from "@/lib/data/org-units";
 import BlockBuilder from "../_shared/BlockBuilder";
-import CircleScopePicker from "../_shared/CircleScopePicker";
 import FormatSettingsForm from "../_shared/FormatSettingsForm";
-import { CircleScope, ReportBlock, ReportFormatSettings, SEED_TEMPLATES, STATUS_CFG, TemplateStatus, blocksForBank, findScopeConflicts, settingsForBank } from "../_shared/model";
+import OrgUnitMultiSelect from "../_shared/OrgUnitMultiSelect";
+import { ReportBlock, ReportFormatSettings, SEED_TEMPLATES, STATUS_CFG, TemplateStatus, blocksForBank, findScopeConflicts, settingsForBank } from "../_shared/model";
 import { useTemplateViews } from "../_shared/useTemplates";
 
 type Tab = "scope" | "format" | "blocks";
 const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: "scope",  label: "Scope & Details",   icon: "ri-map-pin-range-line" },
+  { id: "scope",  label: "Offices & Details", icon: "ri-map-pin-range-line" },
   { id: "format", label: "Branding & Format", icon: "ri-palette-line"       },
   { id: "blocks", label: "Report Blocks",     icon: "ri-layout-3-line"      },
 ];
@@ -27,11 +27,10 @@ export default function EditReportTemplatePage() {
   const views    = useTemplateViews();
   const tpl      = views.find(t => t.id === id) ?? views[0];
   const bank     = tpl.bankMaster;
-  const level    = getCircleLevelLabel(tpl.bankIfsc);
 
   // GET /api/v1/report-templates/:id returns settings + blocks; until then start from the bank preset.
   const [tab,         setTab]         = useState<Tab>("blocks");
-  const [scope,       setScope]       = useState<CircleScope>(tpl.scope);
+  const [unitCodes,   setUnitCodes]   = useState<string[]>(tpl.unitCodes);
   const [name,        setName]        = useState(tpl.name);
   const [description, setDescription] = useState(tpl.description);
   const [status,      setStatus]      = useState<TemplateStatus>(tpl.status);
@@ -39,15 +38,15 @@ export default function EditReportTemplatePage() {
   const [blocks,      setBlocks]      = useState<ReportBlock[]>(() => blocksForBank(tpl.bankIfsc));
   const [toast,       setToast]       = useState<{ msg: string; ok: boolean } | null>(null);
 
-  const conflicts = findScopeConflicts(SEED_TEMPLATES, tpl.bankIfsc, scope, tpl.id);
-  const scopeOk   = scope.mode === "ALL" || scope.circleCodes.length > 0;
+  const conflicts = findScopeConflicts(SEED_TEMPLATES, tpl.bankIfsc, unitCodes, tpl.id);
+  const scopeOk   = unitCodes.length > 0;
   const sc        = STATUS_CFG[status];
 
   const showToast = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 2800); };
 
   const handleSave = () => {
     if (!name.trim())  { setTab("scope"); showToast("Template name is required.", false); return; }
-    if (!scopeOk)      { setTab("scope"); showToast(`Select at least one ${level.short.toLowerCase()}.`, false); return; }
+    if (!scopeOk)      { setTab("scope"); showToast("Select at least one office.", false); return; }
     if (status === "Active" && conflicts.length) { setTab("scope"); showToast(`Overlaps with ${conflicts.map(c => c.templateId).join(", ")}.`, false); return; }
     // PATCH /api/v1/report-templates/:id — bumps version, keeps previous version for reprints
     showToast("Template updated");
@@ -108,9 +107,9 @@ export default function EditReportTemplatePage() {
         {tab === "scope" && (
           <>
             <div style={{ background:"#fff", borderRadius:14, border:"1px solid #e5e7eb", padding:"22px 26px", marginBottom:18 }}>
-              <div style={{ fontSize:15, fontWeight:800, color:"#111827", marginBottom:3 }}>Mapped {level.short}s <span style={{ color:"#dc2626" }}>*</span></div>
-              <div style={{ fontSize:12, color:"#9ca3af", marginBottom:16 }}>{level.long} of {bank.name} that use this template</div>
-              <CircleScopePicker bankIfsc={tpl.bankIfsc} bankName={bank.name} accent={bank.brandColor} scope={scope} onChange={setScope} templates={SEED_TEMPLATES} excludeTemplateId={tpl.id}/>
+              <div style={{ fontSize:15, fontWeight:800, color:"#111827", marginBottom:3 }}>Mapped Offices <span style={{ color:"#dc2626" }}>*</span></div>
+              <div style={{ fontSize:12, color:"#9ca3af", marginBottom:16 }}>{getLevelPath(tpl.bankIfsc)} — offices of {bank.name} that use this template</div>
+              <OrgUnitMultiSelect bankIfsc={tpl.bankIfsc} bankName={bank.name} value={unitCodes} onChange={setUnitCodes} templates={SEED_TEMPLATES} excludeTemplateId={tpl.id}/>
             </div>
             <div style={{ background:"#fff", borderRadius:14, border:"1px solid #e5e7eb", padding:"22px 26px" }}>
               <label htmlFor="tpl-name" style={LBL}>Report Template Name <span style={{ color:"#dc2626" }}>*</span></label>
@@ -130,7 +129,7 @@ export default function EditReportTemplatePage() {
             </div>
           </>
         )}
-        {tab === "format" && <FormatSettingsForm bank={bank} scope={scope} settings={settings} onChange={setSettings}/>}
+        {tab === "format" && <FormatSettingsForm bank={bank} unitCodes={unitCodes} settings={settings} onChange={setSettings}/>}
         {tab === "blocks" && <BlockBuilder blocks={blocks} onChange={setBlocks} annexureNumbering={settings.annexureNumbering}/>}
       </div>
 

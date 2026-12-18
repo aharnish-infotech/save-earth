@@ -2,14 +2,14 @@
 
 import { useMemo } from "react";
 import { BankMaster, DEFAULT_BANKS, useBankMaster } from "@/lib/data/banks";
-import { getBankCircles, getCircleLevelLabel } from "@/lib/data/bank-circles";
+import { unitLabel } from "@/lib/data/org-units";
 import { ReportTemplateRecord, SEED_TEMPLATES, describeScope } from "./model";
 
 export interface TemplateView extends ReportTemplateRecord {
   bankMaster: BankMaster;
   /** Legacy display fields kept so list/view screens stay simple. */
   bank: string; bankCode: string; bankColor: string;
-  circle: string;        // human scope label, e.g. "All LHOs" / "Ahmedabad, Bhopal +1 more"
+  circle: string;        // human scope label, e.g. "LHO Ahmedabad, LHO Bhopal +1 more"
 }
 
 const fallbackBank = (ifsc: string): BankMaster =>
@@ -17,11 +17,10 @@ const fallbackBank = (ifsc: string): BankMaster =>
 
 export function toTemplateView(t: ReportTemplateRecord, banks: BankMaster[]): TemplateView {
   const bankMaster = banks.find(b => b.ifscCode === t.bankIfsc) ?? fallbackBank(t.bankIfsc);
-  const names = Object.fromEntries(getBankCircles(t.bankIfsc).map(c => [c.code, c.name]));
   return {
     ...t, bankMaster,
     bank: bankMaster.name, bankCode: bankMaster.shortName, bankColor: bankMaster.brandColor,
-    circle: describeScope(t.scope, names, getCircleLevelLabel(t.bankIfsc).short),
+    circle: describeScope(t.unitCodes, code => unitLabel(t.bankIfsc, code)),
   };
 }
 

@@ -4,9 +4,9 @@ import React from "react";
 import Link from "next/link";
 import BankLogo from "@/components/banks/BankLogo";
 import type { BankMaster } from "@/lib/data/banks";
-import { getBankCircles, getCircleLevelLabel } from "@/lib/data/bank-circles";
+import { getBankOrgUnits } from "@/lib/data/org-units";
 import {
-  ANNEXURE_LABELS, ANSWER_STYLE_LABELS, AnnexureNumbering, AnswerStyle, COVER_HIERARCHY_OPTIONS, CircleScope,
+  ANNEXURE_LABELS, ANSWER_STYLE_LABELS, AnnexureNumbering, AnswerStyle, COVER_HIERARCHY_OPTIONS,
   DEFAULT_PARAMETER_RANGES, EMPTY_WORK_ORDER, PAGE_NUMBERING_LABELS, PageNumbering, REPORT_TITLE_PRESETS,
   ReportFormatSettings, WorkOrderRef,
 } from "./model";
@@ -64,21 +64,19 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
 // ── Main form ────────────────────────────────────────────────────────────────
 interface Props {
   bank: BankMaster;
-  scope: CircleScope;
+  unitCodes: string[];   // mapped offices — drives per-office work orders
   settings: ReportFormatSettings;
   onChange: (next: ReportFormatSettings) => void;
 }
 
-export default function FormatSettingsForm({ bank, scope, settings: s, onChange }: Props) {
+export default function FormatSettingsForm({ bank, unitCodes, settings: s, onChange }: Props) {
   const set = <K extends keyof ReportFormatSettings>(key: K, value: ReportFormatSettings[K]) => onChange({ ...s, [key]: value });
-  const level   = getCircleLevelLabel(bank.ifscCode);
-  const circles = getBankCircles(bank.ifscCode);
-  const scopedCircles = scope.mode === "ALL" ? [] : circles.filter(c => scope.circleCodes.includes(c.code));
+  const mappedUnits = getBankOrgUnits(bank.ifscCode).filter(u => unitCodes.includes(u.code));
 
-  const setWorkOrder = (circleCode: string | null, patch: Partial<WorkOrderRef>) => {
-    if (circleCode === null) { set("workOrderDefault", { ...s.workOrderDefault, ...patch }); return; }
-    const current = s.workOrderByCircle[circleCode] ?? { ...EMPTY_WORK_ORDER };
-    set("workOrderByCircle", { ...s.workOrderByCircle, [circleCode]: { ...current, ...patch } });
+  const setWorkOrder = (unitCode: string | null, patch: Partial<WorkOrderRef>) => {
+    if (unitCode === null) { set("workOrderDefault", { ...s.workOrderDefault, ...patch }); return; }
+    const current = s.workOrderByUnit[unitCode] ?? { ...EMPTY_WORK_ORDER };
+    set("workOrderByUnit", { ...s.workOrderByUnit, [unitCode]: { ...current, ...patch } });
   };
 
   const setRange = (key: string, field: "min" | "max", value: string) =>
@@ -162,16 +160,16 @@ export default function FormatSettingsForm({ bank, scope, settings: s, onChange 
                 <div><label style={LBL}>Dated</label><input type="date" value={s.workOrderDefault.date} onChange={e => setWorkOrder(null, { date: e.target.value })} style={INP}/></div>
                 <div><label style={LBL}>Issued By</label><input value={s.workOrderDefault.issuedBy} onChange={e => setWorkOrder(null, { issuedBy: e.target.value })} placeholder="e.g. P&E Section, Circle Office" style={INP}/></div>
               </div>
-              {scopedCircles.length > 1 && (
+              {mappedUnits.length > 1 && (
                 <div style={{ border:"1px solid #e5e7eb", borderRadius:10, overflow:"hidden" }}>
                   <div style={{ padding:"8px 12px", background:"#fafafa", fontSize:11, fontWeight:700, color:"#6b7280" }}>
-                    Different work order per {level.short.toLowerCase()}? Leave blank to use the default above.
+                    Different work order per office? Leave blank to use the default above.
                   </div>
-                  {scopedCircles.map(c => {
-                    const wo = s.workOrderByCircle[c.code] ?? EMPTY_WORK_ORDER;
+                  {mappedUnits.map(c => {
+                    const wo = s.workOrderByUnit[c.code] ?? EMPTY_WORK_ORDER;
                     return (
                       <div key={c.code} style={{ display:"grid", gridTemplateColumns:"120px 1.4fr 0.8fr", gap:8, alignItems:"center", padding:"8px 12px", borderTop:"1px solid #f3f4f6" }}>
-                        <span style={{ fontSize:12, fontWeight:700, color:"#374151" }}>{c.name}</span>
+                        <span style={{ fontSize:12, fontWeight:700, color:"#374151" }}>{c.level === "BRANCH" ? c.name : `${c.level} ${c.name}`}</span>
                         <input value={wo.refNo} onChange={e => setWorkOrder(c.code, { refNo: e.target.value })} placeholder={s.workOrderDefault.refNo || "Work order no."} style={{ ...INP, padding:"6px 9px", fontSize:12 }} aria-label={`${c.name} work order number`}/>
                         <input type="date" value={wo.date} onChange={e => setWorkOrder(c.code, { date: e.target.value })} style={{ ...INP, padding:"6px 9px", fontSize:12 }} aria-label={`${c.name} work order date`}/>
                       </div>

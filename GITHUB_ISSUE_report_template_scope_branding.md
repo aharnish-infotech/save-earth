@@ -1,4 +1,4 @@
-# [Feature] Report Templates — Multi-Circle Scope, Bank Logo from Bank Master, Branding & Format Settings
+# [Feature] Report Templates — Map to Offices at Any Level, Bank Logo from Bank Master, Branding & Format Settings
 
 **Labels:** `feature`, `backend`, `database`, `api`, `report-engine`
 **Priority:** High
@@ -33,11 +33,11 @@ The UI is built and merged. This issue covers the backend, persistence and the r
 
 1. **Bank Master (`/banks`)** — new fields: Short Name, Brand Colour, **Bank Logo** upload (PNG/JPG/SVG/WEBP, max 512 KB, preview, replace, remove). "Logo Missing" stat and per-row warning. Shared store: `lib/data/banks.ts` (`useBankMaster`) + `components/banks/BankLogo.tsx`.
 2. **Report Template wizard (`/report-template/new`)** — 3 steps:
-   - **Bank & Scope** — bank picker reads Bank Master (with logos); **circle scope**: `All circles` or `Selected circles` (multi-select with search, Select all, Clear, chips); overlap warning against other Active templates.
+   - **Bank & Offices** — bank picker reads Bank Master (with logos); **Mapped Offices**: one searchable multi-select dropdown listing the bank's offices at **every hierarchy level** (HO, LHO/Zone, AO/Circle, RBO/Region, Branch), grouped by level. "Select all" at the top; every selection shows as a removable capsule (code — name ×) above the search box, plus "Clear all". Offices already used by another Active template are flagged.
    - **Branding & Format** — all settings in the table above, with a live cover preview. Bank logo is read-only here ("Change in Bank Master").
    - **Report Blocks** — drag to reorder, show/hide, **rename heading per bank**, **"Print when" condition** per block, annexure numbering applied automatically.
 3. **Edit (`/report-template/[id]`)** — same three areas as tabs.
-4. **List / View** — show bank logo and scope ("All LHOs", "Ahmedabad, Bhopal +1 more").
+4. **List / View** — show bank logo and mapped offices ("LHO Ahmedabad, LHO Bhopal +1 more").
 5. **Printed report (`/report/[id]`)** — cover logo now comes from Bank Master (falls back to a short-name tile).
 6. **Bank presets** — choosing a bank pre-fills format + blocks from that bank's sample report (`settingsForBank`, `blocksForBank` in `_shared/model.ts`).
 
@@ -47,14 +47,11 @@ All domain types live in `app/(main)/report-template/_shared/model.ts` — use t
 
 ## Business rules
 
-### Circle scope
-- `ALL` = every circle of the bank **including circles added later** (dynamic).
-- `SELECTED` = fixed list of circle codes. A new circle is not added automatically.
-- **Resolution when generating a report** (implemented as `resolveTemplate()` in `model.ts` — port to the service layer):
-  1. Active template of the branch's bank whose `SELECTED` list contains the branch's circle.
-  2. Otherwise the bank's Active `ALL` template.
-  3. Otherwise → error "No active report template for {bank} / {circle}".
-- **Conflicts** (`findScopeConflicts()`): a bank may have only one Active `ALL` template, and a circle may belong to only one Active `SELECTED` template. An `ALL` template never conflicts with a `SELECTED` one — the specific one wins for its circles. Enforce on create, update **and** on status change to Active. Drafts may overlap.
+### Mapped offices
+- A template is mapped to **one or more org units of its bank, at any level** — HO, LHO/Zone, AO/Circle, RBO/Region or an individual Branch. Levels come from the bank's hierarchy config.
+- Mapping an office covers **every branch under it**. Mapping HO = the whole bank, including offices added later.
+- **Resolution when generating a report** (`resolveTemplate()` in `model.ts` — port to the service layer): walk up from the branch — Branch → RBO → AO → LHO → HO — and use the first **Active** template mapped to that unit. The most specific mapping wins, e.g. a template mapped to RBO-1 Bhopal overrides one mapped to LHO Bhopal, which overrides one mapped to HO. No match → error "No active report template for {bank} / {branch}".
+- **Conflicts** (`findScopeConflicts()`): the same office may be mapped in only one Active template of a bank (409). Parent/child overlap is allowed — that is how overrides work. Drafts may overlap. Check on create, update and on status change to Active.
 
 ### Logo
 - Single source: `banks.logo_key`. Templates and reports never store their own copy.
@@ -75,8 +72,6 @@ model Bank {
   logoKey     String?  @map("logo_key")            // S3 / MinIO object key
 }
 
-enum CircleScopeMode { ALL SELECTED }
-
 model ReportTemplate {
   id            String           @id @default(uuid())
   displayId     String           @unique             // "RT-001"
@@ -84,23 +79,22 @@ model ReportTemplate {
   name          String           @db.VarChar(120)
   description   String?          @db.VarChar(500)
   status        TemplateStatus   @default(DRAFT)
-  scopeMode     CircleScopeMode  @map("scope_mode")
   currentVersionId String?       @map("current_version_id")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt      @map("updated_at")
   deletedAt     DateTime?                @map("deleted_at")
 
   bank     Bank                    @relation(fields: [bankId], references: [id])
-  circles  ReportTemplateCircle[]
+  units    ReportTemplateUnit[]
   versions ReportTemplateVersion[]
 
   @@index([bankId, status])
   @@map("report_templates")
 }
 
-model ReportTemplateCircle {          // only rows when scopeMode = SELECTED
+model ReportTemplateUnit {            // mapped offices — any hierarchy level
   templateId String @map("template_id")
-  orgUnitId  String @map("org_unit_id")   // circle / LHO / zone row in bank hierarchy
+  orgUnitId  String @map("org_unit_id")   // HO / LHO / AO / RBO / Branch row in org_units
   workOrderRefNo   String?   @map("work_order_ref_no")
   workOrderDate    DateTime? @map("work_order_date") @db.Date
   workOrderIssuedBy String?  @map("work_order_issued_by")
@@ -108,7 +102,7 @@ model ReportTemplateCircle {          // only rows when scopeMode = SELECTED
   template ReportTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   @@id([templateId, orgUnitId])
   @@index([orgUnitId])
-  @@map("report_template_circles")
+  @@map("report_template_units")
 }
 
 model ReportTemplateVersion {
@@ -128,13 +122,7 @@ model ReportTemplateVersion {
 
 Why JSON for `settings` / `blocks`: they are always read and written as a whole, versioned as a snapshot, and new bank requirements add keys without migrations. Validate with Zod on write.
 
-**Uniqueness guard** (in addition to service checks): partial unique index so the database itself rejects two Active `ALL` templates for one bank:
-
-```sql
-CREATE UNIQUE INDEX uq_active_all_template_per_bank
-  ON report_templates (bank_id)
-  WHERE status = 'ACTIVE' AND scope_mode = 'ALL' AND deleted_at IS NULL;
-```
+**Uniqueness guard:** "one office → one Active template per bank" spans two tables, so enforce it in `ReportTemplateService` inside the same transaction that writes `report_template_units` (lock the bank's Active templates with `SELECT … FOR UPDATE`).
 
 ---
 
@@ -150,7 +138,8 @@ CREATE UNIQUE INDEX uq_active_all_template_per_bank
 | `POST` | `/api/v1/report-templates` | body below |
 | `PATCH` | `/api/v1/report-templates/:id` | new version when blocks/settings change |
 | `GET` | `/api/v1/report-templates/resolve?branchId=` | returns template used for that branch (for preview & generation) |
-| `GET` | `/api/v1/report-templates/conflicts?bankId=&scope=` | powers the overlap warning |
+| `GET` | `/api/v1/report-templates/conflicts?bankId=&unitIds=` | powers the "already mapped" warning |
+| `GET` | `/api/v1/banks/:id/org-units?search=` | all levels, grouped by level order — powers the dropdown |
 
 **Create body**
 
@@ -160,13 +149,13 @@ CREATE UNIQUE INDEX uq_active_all_template_per_bank
   "name": "SBI Standard Branch Report",
   "description": "…",
   "status": "ACTIVE",
-  "scope": { "mode": "SELECTED", "circleCodes": ["LHO-GAN", "LHO-BHO"] },
+  "unitCodes": ["LHO-AHM", "LHO-BHO", "RBO-BHO1"],
   "settings": { "bankLogoOnCover": true, "bankLogoInHeader": false, "reportTitle": "Electrical Audit Report", "yearFormat": "FY", "…": "see ReportFormatSettings" },
   "blocks": [ { "id": "cover", "customTitle": null, "condition": "ALWAYS", "visible": true, "items": [ { "id": "c1", "visible": true } ] } ]
 }
 ```
 
-Errors: `409` scope conflict (return the conflicting template ids and circles), `422` validation (empty `SELECTED` list, unknown circle code for this bank, title > 80 chars, invalid range numbers).
+Errors: `409` office already mapped (return conflicting template ids and unit codes), `422` validation (no office selected, unit not belonging to this bank, title > 80 chars, invalid range numbers).
 
 ---
 
@@ -175,7 +164,7 @@ Errors: `409` scope conflict (return the conflicting template ids and circles), 
 1. Resolve template with the rule above; load its **version** snapshot.
 2. Cover: bank logo (if `bankLogoOnCover`), `reportTitle`, year as `2025-26` or `2025`, risk level, controlling-office lines from `coverHierarchy`.
 3. Every page: bank logo in header if `bankLogoInHeader`; company letterhead / seal toggles; footer text; page numbers.
-4. Declaration page: work order from the circle row if present, else template default.
+4. Declaration page: work order from the matched office row (`report_template_units`) if present, else template default.
 5. Blocks in saved order; skip hidden blocks and blocks whose `condition` is not met:
    `HT_ONLY / LT_ONLY` (branch HT/LT), `HAS_ATM`, `HAS_DG`, `HAS_RECOMMENDATIONS` (Step 15 visible items), `HAS_THERMO` (Step 15 images).
 6. Headings: `customTitle ?? title`, annexure prefix per `annexureNumbering`, counted over visible annexure blocks only (`printedBlockTitles()`).
@@ -188,11 +177,11 @@ Errors: `409` scope conflict (return the conflicting template ids and circles), 
 
 - [ ] Bank logo uploaded once in Banks appears in Report Template picker, template list/view/edit and the printed report cover/header
 - [ ] Bank without logo prints the short-name tile; report generation does not fail
-- [ ] Template can be saved for **All circles** or a **multi-select** of circles
-- [ ] "All circles" template automatically applies to a circle created later
-- [ ] Circle-specific Active template takes priority over the bank's All-circles template
-- [ ] Two Active All-circles templates for one bank are rejected (409 + DB index)
-- [ ] One circle in two Active circle-specific templates is rejected (409)
+- [ ] Dropdown lists the bank's offices at every level (HO → Branch), grouped by level, searchable
+- [ ] "Select all" selects every listed (or every matching) office; each shows as a capsule that can be removed individually; "Clear all" works
+- [ ] Mapping an office applies the template to every branch under it, including branches added later
+- [ ] Most specific mapping wins (Branch → RBO → AO → LHO → HO)
+- [ ] Same office in two Active templates of a bank is rejected (409)
 - [ ] All Branding & Format settings are persisted and honoured by the PDF
 - [ ] Block rename, order, visibility and "Print when" conditions are honoured by the PDF
 - [ ] Editing an Active template creates a new version; old reports reprint with their original version
@@ -206,9 +195,9 @@ Errors: `409` scope conflict (return the conflicting template ids and circles), 
 | File | Status |
 |---|---|
 | `lib/data/banks.ts`, `components/banks/BankLogo.tsx` | ✅ UI — replace localStorage with API |
-| `lib/data/bank-circles.ts` | ✅ UI — replace with hierarchy query |
+| `lib/data/org-units.ts` | ✅ UI — replace seed with `GET /banks/:id/org-units` |
 | `app/(main)/banks/page.tsx` | ✅ UI — wire logo upload endpoint |
-| `app/(main)/report-template/_shared/*` | ✅ UI — model, scope picker, format form, block builder |
+| `app/(main)/report-template/_shared/*` | ✅ UI — model, office multi-select, format form, block builder |
 | `app/(main)/report-template/{page,new,[id],[id]/view}` | ✅ UI — replace `SEED_TEMPLATES` with TanStack Query |
 | `app/report/[id]/page.tsx` | ✅ cover logo — apply remaining settings in report engine |
 | `prisma/schema.prisma` + migration | ⬜ |
@@ -217,4 +206,4 @@ Errors: `409` scope conflict (return the conflicting template ids and circles), 
 | `modules/report-templates/{service,repository,dto,validation}.ts` | ⬜ |
 | Report generator | ⬜ |
 
-Supersedes the single-`circle` field in `GITHUB_ISSUE_report_template_auto_creation.md` — the auto-created template should use `scope: { mode: "ALL" }` unless the audit template is circle-specific.
+Supersedes the single-`circle` field in `GITHUB_ISSUE_report_template_auto_creation.md` — the auto-created template should copy the audit template's mapped offices.

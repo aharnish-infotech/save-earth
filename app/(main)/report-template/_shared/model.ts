@@ -1,15 +1,17 @@
 // Report Template — domain model shared by list, create, edit and view screens.
 //
-// A report template = WHO it applies to (bank + circle scope)
+// A report template = WHO it applies to (bank + mapped offices at any level)
 //                   + HOW the printed report looks (format settings)
 //                   + WHAT appears and in which order (blocks).
 // Everything a bank asks to change in its printed report should be expressible
 // here, so report changes never need code changes.
 
+import { getAncestorChain } from "@/lib/data/org-units";
+
 // ── Scope ─────────────────────────────────────────────────────────────────────
-export type CircleScope =
-  | { mode: "ALL" }                                   // every circle, including ones added later
-  | { mode: "SELECTED"; circleCodes: string[] };      // fixed list of circles
+// A template is mapped to one or more org units of its bank, at any hierarchy
+// level (HO, LHO/Zone, AO/Circle, RBO/Region, Branch). Mapping an office covers
+// every branch under it; the most specific mapping wins (see resolveTemplate).
 
 export type TemplateStatus = "Active" | "Draft" | "Archived";
 
@@ -40,7 +42,7 @@ export interface ReportFormatSettings {
   // Declaration / work order
   workOrderEnabled:   boolean;
   workOrderDefault:   WorkOrderRef;
-  workOrderByCircle:  Record<string, WorkOrderRef>;   // overrides per circle code
+  workOrderByUnit:    Record<string, WorkOrderRef>;   // overrides per mapped unit code
   // Checklist presentation
   answerStyle:        AnswerStyle;
   remarksHeading:     string;
@@ -78,7 +80,7 @@ export interface ReportTemplateRecord {
   description: string;
   status: TemplateStatus;
   version: string;
-  scope: CircleScope;
+  unitCodes: string[];      // mapped org units (any level)
   blocksCount: number;
   questionsCount: number;
   timesUsed: number;
@@ -150,7 +152,7 @@ export const DEFAULT_SETTINGS: ReportFormatSettings = {
   bankLogoOnCover: true, bankLogoInHeader: false, companyLetterhead: true, companySealInFooter: true,
   reportTitle: REPORT_TITLE_PRESETS[0], yearFormat: "FY", showRiskLevelOnCover: true,
   coverHierarchy: ["Region / RBO", "Circle / Zone / LHO"],
-  workOrderEnabled: true, workOrderDefault: { ...EMPTY_WORK_ORDER }, workOrderByCircle: {},
+  workOrderEnabled: true, workOrderDefault: { ...EMPTY_WORK_ORDER }, workOrderByUnit: {},
   answerStyle: "YES_NO_UPPER", remarksHeading: "Remarks", annexureNumbering: "ROMAN",
   footerText: "", pageNumbering: "PAGE_X_OF_Y", auditorCredentials: "",
   parameterRanges: DEFAULT_PARAMETER_RANGES.map(r => ({ ...r })),
@@ -220,7 +222,7 @@ export const cloneSettings = (s: ReportFormatSettings): ReportFormatSettings => 
   ...s,
   coverHierarchy:    [...s.coverHierarchy],
   workOrderDefault:  { ...s.workOrderDefault },
-  workOrderByCircle: Object.fromEntries(Object.entries(s.workOrderByCircle).map(([k, v]) => [k, { ...v }])),
+  workOrderByUnit:   Object.fromEntries(Object.entries(s.workOrderByUnit).map(([k, v]) => [k, { ...v }])),
   parameterRanges:   s.parameterRanges.map(r => ({ ...r })),
 });
 
@@ -257,58 +259,51 @@ export function blocksForBank(ifsc: string): ReportBlock[] {
 
 // ── Seed templates (replace with GET /api/v1/report-templates) ───────────────
 export const SEED_TEMPLATES: ReportTemplateRecord[] = [
-  { id: "RT-001", bankIfsc: "SBIN", name: "SBI Standard Branch Report", description: "Full electrical safety audit report for SBI urban and metro branches covering all annexures, load sheet and photo sections.", status: "Active", version: "v2.1", scope: { mode: "SELECTED", circleCodes: ["LHO-GAN", "LHO-BHO", "LHO-JAI"] }, blocksCount: 16, questionsCount: 33, timesUsed: 42, createdOn: "15 Jan 2024", tags: ["Cover Page", "Annexure I–III", "Load Sheet", "Photos"] },
-  { id: "RT-006", bankIfsc: "SBIN", name: "SBI Mumbai Metro Format",    description: "Mumbai Metro LHO format — risk summary sheet, HT substation annexure and three-month bills.",                     status: "Draft",  version: "v1.0", scope: { mode: "SELECTED", circleCodes: ["LHO-BOM"] },                         blocksCount: 14, questionsCount: 40, timesUsed: 0,  createdOn: "01 Nov 2025", tags: ["Annexure I–II", "HT Annexure", "Bills"] },
-  { id: "RT-002", bankIfsc: "BARB", name: "BOB Branch Infrastructure Report", description: "Tailored report for Bank of Baroda branch audits. Includes DG, UPS and electrical parameter sections.",            status: "Active", version: "v1.5", scope: { mode: "ALL" },                                                   blocksCount: 13, questionsCount: 29, timesUsed: 18, createdOn: "10 Mar 2024", tags: ["Cover Page", "Annexure I–II", "UPS", "DG Set"] },
-  { id: "RT-003", bankIfsc: "UCBA", name: "UCO Bank East & North Report", description: "Standard report template for UCO Bank eastern and northern zones with regional compliance additions.",               status: "Active", version: "v1.1", scope: { mode: "SELECTED", circleCodes: ["ZO-KOL", "ZO-DEL"] },              blocksCount: 12, questionsCount: 27, timesUsed: 9,  createdOn: "22 May 2024", tags: ["Cover Page", "Annexure I–III", "Load Sheet"] },
-  { id: "RT-005", bankIfsc: "CNRB", name: "Canara Bank Circle Report",   description: "Canara format — branch overview, load analysis, earthing, lux levels, risk score and thermal images.",              status: "Active", version: "v2.0", scope: { mode: "ALL" },                                                   blocksCount: 18, questionsCount: 24, timesUsed: 31, createdOn: "12 Jan 2025", tags: ["Overview", "Load Analysis", "Thermal", "Risk Score"] },
-  { id: "RT-004", bankIfsc: "CNRB", name: "Canara Bank Legacy Report",   description: "Previous Canara Bank report with full annexure suite. Kept for reprints of older audits.",                           status: "Archived", version: "v1.0", scope: { mode: "SELECTED", circleCodes: ["CO-BAN"] },                     blocksCount: 9,  questionsCount: 24, timesUsed: 6,  createdOn: "05 Aug 2023", tags: ["Cover Page", "Annexure I–II", "Photos"] },
+  { id: "RT-001", bankIfsc: "SBIN", name: "SBI Standard Branch Report", description: "Full electrical safety audit report for SBI urban and metro branches covering all annexures, load sheet and photo sections.", status: "Active", version: "v2.1", unitCodes: ["LHO-AHM", "LHO-BHO", "LHO-JAI"], blocksCount: 16, questionsCount: 33, timesUsed: 42, createdOn: "15 Jan 2024", tags: ["Cover Page", "Annexure I–III", "Load Sheet", "Photos"] },
+  { id: "RT-006", bankIfsc: "SBIN", name: "SBI Mumbai Metro Format",    description: "Mumbai Metro LHO format — risk summary sheet, HT substation annexure and three-month bills.",                     status: "Draft",  version: "v1.0", unitCodes: ["LHO-BOM"], blocksCount: 14, questionsCount: 40, timesUsed: 0,  createdOn: "01 Nov 2025", tags: ["Annexure I–II", "HT Annexure", "Bills"] },
+  { id: "RT-002", bankIfsc: "BARB", name: "BOB Branch Infrastructure Report", description: "Tailored report for Bank of Baroda branch audits. Includes DG, UPS and electrical parameter sections.",            status: "Active", version: "v1.5", unitCodes: ["HO"], blocksCount: 13, questionsCount: 29, timesUsed: 18, createdOn: "10 Mar 2024", tags: ["Cover Page", "Annexure I–II", "UPS", "DG Set"] },
+  { id: "RT-003", bankIfsc: "UCBA", name: "UCO Bank East & North Report", description: "Standard report template for UCO Bank eastern and northern zones with regional compliance additions.",               status: "Active", version: "v1.1", unitCodes: ["ZO-KOL", "ZO-DEL"], blocksCount: 12, questionsCount: 27, timesUsed: 9,  createdOn: "22 May 2024", tags: ["Cover Page", "Annexure I–III", "Load Sheet"] },
+  { id: "RT-005", bankIfsc: "CNRB", name: "Canara Bank Circle Report",   description: "Canara format — branch overview, load analysis, earthing, lux levels, risk score and thermal images.",              status: "Active", version: "v2.0", unitCodes: ["HO"], blocksCount: 18, questionsCount: 24, timesUsed: 31, createdOn: "12 Jan 2025", tags: ["Overview", "Load Analysis", "Thermal", "Risk Score"] },
+  { id: "RT-004", bankIfsc: "CNRB", name: "Canara Bank Legacy Report",   description: "Previous Canara Bank report with full annexure suite. Kept for reprints of older audits.",                           status: "Archived", version: "v1.0", unitCodes: ["ZO-BLR"], blocksCount: 9,  questionsCount: 24, timesUsed: 6,  createdOn: "05 Aug 2023", tags: ["Cover Page", "Annexure I–II", "Photos"] },
 ];
 
 // ── Scope helpers ─────────────────────────────────────────────────────────────
-export const scopeCovers = (scope: CircleScope, circleCode: string) =>
-  scope.mode === "ALL" || scope.circleCodes.includes(circleCode);
-
 /**
  * Which template prints a given branch's report.
- * Rule: an Active template that names the circle wins over the bank's
- * "All circles" template. Returns undefined when no Active template applies.
+ * Walk up from the branch (Branch → RBO → AO → LHO → HO); the first Active
+ * template of the bank mapped to that unit wins. So a template mapped to an
+ * RBO overrides one mapped to its LHO, which overrides one mapped to HO.
  */
-export function resolveTemplate(templates: ReportTemplateRecord[], bankIfsc: string, circleCode: string) {
+export function resolveTemplate(templates: ReportTemplateRecord[], bankIfsc: string, branchUnitCode: string) {
   const active = templates.filter(t => t.status === "Active" && t.bankIfsc === bankIfsc);
-  return active.find(t => t.scope.mode === "SELECTED" && t.scope.circleCodes.includes(circleCode))
-      ?? active.find(t => t.scope.mode === "ALL");
+  for (const code of getAncestorChain(bankIfsc, branchUnitCode)) {
+    const hit = active.find(t => t.unitCodes.includes(code));
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
-export interface ScopeConflict { templateId: string; templateName: string; circleCodes: string[] | "ALL" }
+export interface ScopeConflict { templateId: string; templateName: string; unitCodes: string[] }
 
 /**
- * Active templates that would clash with `scope` for the same bank.
- * Two "All circles" templates clash; two circle-specific templates clash on
- * shared circles. An "All circles" template never clashes with a specific
- * one — the specific one simply takes precedence for its circles.
+ * Active templates of the same bank already mapped to any of `unitCodes`.
+ * The same office may belong to only one Active template (parent/child
+ * overlap is allowed — the more specific mapping wins).
  */
 export function findScopeConflicts(
-  templates: ReportTemplateRecord[], bankIfsc: string, scope: CircleScope, excludeId?: string,
+  templates: ReportTemplateRecord[], bankIfsc: string, unitCodes: string[], excludeId?: string,
 ): ScopeConflict[] {
   return templates
     .filter(t => t.status === "Active" && t.bankIfsc === bankIfsc && t.id !== excludeId)
-    .flatMap<ScopeConflict>(t => {
-      if (scope.mode === "ALL" && t.scope.mode === "ALL") return [{ templateId: t.id, templateName: t.name, circleCodes: "ALL" }];
-      if (scope.mode === "SELECTED" && t.scope.mode === "SELECTED") {
-        const own = t.scope.circleCodes;
-        const shared = scope.circleCodes.filter(c => own.includes(c));
-        return shared.length ? [{ templateId: t.id, templateName: t.name, circleCodes: shared }] : [];
-      }
-      return [];
-    });
+    .map(t => ({ templateId: t.id, templateName: t.name, unitCodes: unitCodes.filter(c => t.unitCodes.includes(c)) }))
+    .filter(c => c.unitCodes.length > 0);
 }
 
-export function describeScope(scope: CircleScope, circleNames: Record<string, string>, levelLabel: string): string {
-  if (scope.mode === "ALL") return `All ${levelLabel}s`;
-  const names = scope.circleCodes.map(c => circleNames[c] ?? c);
-  if (names.length <= 2) return names.join(", ");
-  return `${names.slice(0, 2).join(", ")} +${names.length - 2} more`;
+/** "LHO Ahmedabad, LHO Bhopal +1 more" */
+export function describeScope(unitCodes: string[], labelOf: (code: string) => string): string {
+  if (unitCodes.length === 0) return "No office mapped";
+  const names = unitCodes.map(labelOf);
+  return names.length <= 2 ? names.join(", ") : `${names.slice(0, 2).join(", ")} +${names.length - 2} more`;
 }
 
 // ── Block helpers ─────────────────────────────────────────────────────────────

@@ -5,13 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import BankLogo from "@/components/banks/BankLogo";
 import { useBankMaster } from "@/lib/data/banks";
-import { getBankCircles, getCircleLevelLabel } from "@/lib/data/bank-circles";
+import { getLevelPath, unitLabel } from "@/lib/data/org-units";
 import BankPicker from "../_shared/BankPicker";
 import BlockBuilder from "../_shared/BlockBuilder";
-import CircleScopePicker from "../_shared/CircleScopePicker";
 import FormatSettingsForm from "../_shared/FormatSettingsForm";
+import OrgUnitMultiSelect from "../_shared/OrgUnitMultiSelect";
 import {
-  CircleScope, DEFAULT_BLOCKS, DEFAULT_SETTINGS, ReportBlock, ReportFormatSettings, SEED_TEMPLATES,
+  DEFAULT_BLOCKS, DEFAULT_SETTINGS, ReportBlock, ReportFormatSettings, SEED_TEMPLATES,
   blocksForBank, cloneBlocks, cloneSettings, describeScope, findScopeConflicts, hasBankPreset, settingsForBank,
 } from "../_shared/model";
 
@@ -19,7 +19,7 @@ type Step = 1 | 2 | 3;
 type SaveAs = "Draft" | "Active";
 
 const STEPS: { n: Step; label: string }[] = [
-  { n: 1, label: "Bank & Scope" },
+  { n: 1, label: "Bank & Offices" },
   { n: 2, label: "Branding & Format" },
   { n: 3, label: "Report Blocks" },
 ];
@@ -42,7 +42,7 @@ export default function NewReportTemplatePage() {
 
   const [step,        setStep]        = useState<Step>(1);
   const [bankIfsc,    setBankIfsc]    = useState("");
-  const [scope,       setScope]       = useState<CircleScope>({ mode: "ALL" });
+  const [unitCodes,   setUnitCodes]   = useState<string[]>([]);
   const [name,        setName]        = useState("");
   const [description, setDescription] = useState("");
   const [saveAs,      setSaveAs]      = useState<SaveAs>("Draft");
@@ -51,18 +51,17 @@ export default function NewReportTemplatePage() {
   const [toast,       setToast]       = useState<{ msg: string; ok: boolean } | null>(null);
 
   const bank      = banks.find(b => b.ifscCode === bankIfsc);
-  const level     = getCircleLevelLabel(bankIfsc);
-  const conflicts = bank ? findScopeConflicts(SEED_TEMPLATES, bankIfsc, scope) : [];
-  const scopeOk   = scope.mode === "ALL" || scope.circleCodes.length > 0;
+  const conflicts = bank ? findScopeConflicts(SEED_TEMPLATES, bankIfsc, unitCodes) : [];
+  const scopeOk   = unitCodes.length > 0;
   const step1Valid = !!bank && scopeOk && name.trim().length > 0;
-  const blockReason = !bank ? "Select a bank" : !scopeOk ? `Select at least one ${level.short.toLowerCase()}` : !name.trim() ? "Enter a template name" : null;
+  const blockReason = !bank ? "Select a bank" : !scopeOk ? "Select at least one office" : !name.trim() ? "Enter a template name" : null;
 
   const showToast = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 2800); };
 
   const selectBank = (ifsc: string) => {
     if (ifsc === bankIfsc) return;
     setBankIfsc(ifsc);
-    setScope({ mode: "ALL" });
+    setUnitCodes([]);
     setSettings(settingsForBank(ifsc));
     setBlocks(blocksForBank(ifsc));
   };
@@ -71,17 +70,17 @@ export default function NewReportTemplatePage() {
 
   const handleSave = () => {
     if (saveAs === "Active" && conflicts.length > 0) {
-      showToast(`Overlaps with ${conflicts.map(c => c.templateId).join(", ")} — save as Draft or change the ${level.short.toLowerCase()}s.`, false);
+      showToast(`Overlaps with ${conflicts.map(c => c.templateId).join(", ")} — save as Draft or change the mapped offices.`, false);
       setStep(1);
       return;
     }
-    // POST /api/v1/report-templates — { bankIfsc, scope, name, description, status, settings, blocks }
+    // POST /api/v1/report-templates — { bankIfsc, unitCodes, name, description, status, settings, blocks }
     showToast("Report template saved");
     setTimeout(() => router.push("/report-template"), 1400);
   };
 
   const scopeLabel = bank
-    ? describeScope(scope, Object.fromEntries(getBankCircles(bankIfsc).map(c => [c.code, c.name])), level.short)
+    ? describeScope(unitCodes, code => unitLabel(bankIfsc, code))
     : "";
 
   return (
@@ -138,7 +137,7 @@ export default function NewReportTemplatePage() {
               <span style={{ color: saveAs === "Active" ? "#16a34a" : "#2563eb", fontWeight:600 }}>{saveAs}</span>
             </div>
           </div>
-          <button type="button" onClick={() => setStep(1)} style={{ ...BTN_GHOST, fontSize:12, padding:"5px 12px" }}><i className="ri-edit-line"/>Edit Scope</button>
+          <button type="button" onClick={() => setStep(1)} style={{ ...BTN_GHOST, fontSize:12, padding:"5px 12px" }}><i className="ri-edit-line"/>Edit Mapping</button>
         </div>
       )}
 
@@ -146,7 +145,7 @@ export default function NewReportTemplatePage() {
       {step === 1 && (
         <div style={{ maxWidth:960, margin:"0 auto", padding:"32px 28px" }}>
           <h2 style={{ fontSize:22, fontWeight:800, color:"#111827", margin:"0 0 4px" }}>Create Report Template</h2>
-          <p style={{ fontSize:13, color:"#6b7280", margin:"0 0 24px" }}>Choose the bank and where this template applies. Next, set the report branding and format, then arrange the report blocks.</p>
+          <p style={{ fontSize:13, color:"#6b7280", margin:"0 0 24px" }}>Choose the bank and the offices this template applies to. Next, set the report branding and format, then arrange the report blocks.</p>
 
           <div style={CARD}>
             <CardTitle title="Select Bank" hint="Banks and logos come from Banking Structure → Banks" required/>
@@ -163,8 +162,8 @@ export default function NewReportTemplatePage() {
 
           {bank && (
             <div style={CARD}>
-              <CardTitle title={`Mapped ${level.short}s`} hint={`${level.long} — one template can cover many ${level.short.toLowerCase()}s of ${bank.name}`} required/>
-              <CircleScopePicker bankIfsc={bankIfsc} bankName={bank.name} accent={bank.brandColor} scope={scope} onChange={setScope} templates={SEED_TEMPLATES}/>
+              <CardTitle title="Mapped Offices" hint={`${getLevelPath(bankIfsc)} — select one or many offices at any level of ${bank.name}`} required/>
+              <OrgUnitMultiSelect bankIfsc={bankIfsc} bankName={bank.name} value={unitCodes} onChange={setUnitCodes} templates={SEED_TEMPLATES}/>
             </div>
           )}
 
@@ -199,7 +198,7 @@ export default function NewReportTemplatePage() {
             </div>
             {saveAs === "Active" && conflicts.length > 0 && (
               <div style={{ marginTop:10, fontSize:12, color:"#b45309", display:"flex", gap:6 }}>
-                <i className="ri-error-warning-line"/>Resolve the {level.short.toLowerCase()} overlap above before saving as Active.
+                <i className="ri-error-warning-line"/>Resolve the office overlap above before saving as Active.
               </div>
             )}
           </div>
@@ -220,7 +219,7 @@ export default function NewReportTemplatePage() {
       {/* Step 2 */}
       {step === 2 && bank && (
         <div style={{ padding:"26px 28px", maxWidth:1200, margin:"0 auto" }}>
-          <FormatSettingsForm bank={bank} scope={scope} settings={settings} onChange={setSettings}/>
+          <FormatSettingsForm bank={bank} unitCodes={unitCodes} settings={settings} onChange={setSettings}/>
           <div style={{ display:"flex", justifyContent:"space-between", marginTop:8 }}>
             <button type="button" onClick={() => goTo(1)} style={{ ...BTN_GHOST, padding:"10px 20px" }}><i className="ri-arrow-left-line"/>Back</button>
             <button type="button" onClick={() => goTo(3)}
