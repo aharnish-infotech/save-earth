@@ -4,7 +4,8 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import BankLogo from "@/components/banks/BankLogo";
-import { CONDITION_LABELS, PAGE_BREAK_LABELS, STATUS_CFG, TYPE_COLORS as MODEL_TYPE_COLORS, TYPE_LABELS as MODEL_TYPE_LABELS, blocksForBank, printedBlockTitles, settingsForBank } from "../../_shared/model";
+import { CONDITION_LABELS, PAGE_BREAK_LABELS, STATUS_CFG, TYPE_COLORS as MODEL_TYPE_COLORS, TYPE_LABELS as MODEL_TYPE_LABELS, printedBlockTitles } from "../../_shared/model";
+import { blocksForFormat, settingsForFormat } from "../../_shared/formats";
 import { useTemplateViews } from "../../_shared/useTemplates";
 
 const TYPE_LABELS = MODEL_TYPE_LABELS;
@@ -22,8 +23,8 @@ export default function ViewReportTemplatePage() {
   const toggle = (bid: string) => setExpanded(p => ({ ...p, [bid]: !p[bid] }));
 
   // GET /api/v1/report-templates/:id will return the saved blocks; until then show the bank preset.
-  const blocks   = blocksForBank(tpl.bankIfsc);
-  const printed  = printedBlockTitles(blocks, settingsForBank(tpl.bankIfsc).annexureNumbering);
+  const blocks   = blocksForFormat(tpl.formatId).filter(b => b.visible);
+  const printed  = printedBlockTitles(blocks, settingsForFormat(tpl.formatId));
   const visibleBlocks = blocks.filter(b => b.visible).length;
 
   return (

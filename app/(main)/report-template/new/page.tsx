@@ -10,9 +10,10 @@ import BankPicker from "../_shared/BankPicker";
 import BlockBuilder from "../_shared/BlockBuilder";
 import FormatSettingsForm from "../_shared/FormatSettingsForm";
 import OrgUnitMultiSelect from "../_shared/OrgUnitMultiSelect";
+import { blocksForFormat, defaultFormatId, formatsForBank, getFormat, settingsForFormat } from "../_shared/formats";
 import {
   DEFAULT_BLOCKS, DEFAULT_SETTINGS, ReportBlock, ReportFormatSettings, SEED_TEMPLATES,
-  blocksForBank, cloneBlocks, cloneSettings, describeScope, findScopeConflicts, hasBankPreset, settingsForBank,
+  cloneBlocks, cloneSettings, describeScope, findScopeConflicts,
 } from "../_shared/model";
 
 type Step = 1 | 2 | 3;
@@ -43,6 +44,7 @@ export default function NewReportTemplatePage() {
   const [step,        setStep]        = useState<Step>(1);
   const [bankIfsc,    setBankIfsc]    = useState("");
   const [unitCodes,   setUnitCodes]   = useState<string[]>([]);
+  const [formatId,    setFormatId]    = useState("STANDARD");
   const [name,        setName]        = useState("");
   const [description, setDescription] = useState("");
   const [saveAs,      setSaveAs]      = useState<SaveAs>("Draft");
@@ -62,8 +64,13 @@ export default function NewReportTemplatePage() {
     if (ifsc === bankIfsc) return;
     setBankIfsc(ifsc);
     setUnitCodes([]);
-    setSettings(settingsForBank(ifsc));
-    setBlocks(blocksForBank(ifsc));
+    applyFormat(defaultFormatId(ifsc));
+  };
+
+  const applyFormat = (id: string) => {
+    setFormatId(id);
+    setSettings(settingsForFormat(id));
+    setBlocks(blocksForFormat(id));
   };
 
   const goTo = (n: Step) => { if (n === 1 || step1Valid) { setStep(n); window.scrollTo({ top: 0, behavior: "smooth" }); } };
@@ -74,7 +81,7 @@ export default function NewReportTemplatePage() {
       setStep(1);
       return;
     }
-    // POST /api/v1/report-templates — { bankIfsc, unitCodes, name, description, status, settings, blocks }
+    // POST /api/v1/report-templates — { bankIfsc, unitCodes, formatId, name, description, status, settings, blocks }
     showToast("Report template saved");
     setTimeout(() => router.push("/report-template"), 1400);
   };
@@ -134,6 +141,7 @@ export default function NewReportTemplatePage() {
             <div style={{ fontSize:12, color:"#9ca3af", display:"flex", gap:8, flexWrap:"wrap" }}>
               <span>{bank.name}</span><span>·</span>
               <span style={{ color:"#374151", fontWeight:600 }}>{scopeLabel}</span><span>·</span>
+              <span>{getFormat(formatId).name}</span><span>·</span>
               <span style={{ color: saveAs === "Active" ? "#16a34a" : "#2563eb", fontWeight:600 }}>{saveAs}</span>
             </div>
           </div>
@@ -151,11 +159,23 @@ export default function NewReportTemplatePage() {
             <CardTitle title="Select Bank" hint="Banks and logos come from Banking Structure → Banks" required/>
             <BankPicker banks={banks} value={bankIfsc} onChange={selectBank}/>
             {bank && (
-              <div style={{ marginTop:12, fontSize:11, color:"#6b7280", display:"flex", gap:6, alignItems:"center" }}>
-                <i className="ri-magic-line" style={{ color:"#7c3aed" }}/>
-                {hasBankPreset(bankIfsc)
-                  ? <>Branding, format and blocks start from the <strong style={{ color:"#374151" }}>{bank.shortName}</strong> sample-report preset. Changing bank resets them.</>
-                  : <>No {bank.shortName} preset yet — starting from the standard format. Changing bank resets format and blocks.</>}
+              <div style={{ marginTop:16, borderTop:"1px solid #f3f4f6", paddingTop:14 }}>
+                <div style={{ fontSize:11, fontWeight:700, color:"#6b7280", textTransform:"uppercase", letterSpacing:"0.05em", marginBottom:8, display:"flex", alignItems:"center", gap:6 }}>
+                  <i className="ri-magic-line" style={{ color:"#7c3aed" }}/>Start from report format
+                </div>
+                <div role="radiogroup" aria-label="Report format" style={{ display:"grid", gridTemplateColumns:"repeat(2,1fr)", gap:10 }}>
+                  {formatsForBank(bankIfsc).map(f => {
+                    const on = formatId === f.id;
+                    return (
+                      <button type="button" role="radio" aria-checked={on} key={f.id} onClick={() => applyFormat(f.id)}
+                        style={{ textAlign:"left", padding:"10px 12px", borderRadius:9, cursor:"pointer", border: on ? "1.5px solid #7c3aed" : "1px solid #e5e7eb", background: on ? "#f5f3ff" : "#fff" }}>
+                        <span style={{ display:"block", fontSize:13, fontWeight:700, color: on ? "#7c3aed" : "#111827" }}>{f.name}</span>
+                        <span style={{ display:"block", fontSize:11, color:"#9ca3af", marginTop:2 }}>{f.sections.length} sections · {f.source}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ fontSize:11, color:"#9ca3af", marginTop:8 }}>Sets section order, headings, page layout and format settings. Everything stays editable in the next steps. Changing bank or format resets them.</div>
               </div>
             )}
           </div>
@@ -233,7 +253,7 @@ export default function NewReportTemplatePage() {
       {/* Step 3 */}
       {step === 3 && (
         <div style={{ padding:"26px 28px" }}>
-          <BlockBuilder blocks={blocks} onChange={setBlocks} annexureNumbering={settings.annexureNumbering}/>
+          <BlockBuilder blocks={blocks} onChange={setBlocks} numbering={settings}/>
           <div style={{ display:"flex", justifyContent:"space-between", marginTop:18 }}>
             <button type="button" onClick={() => goTo(2)} style={{ ...BTN_GHOST, padding:"10px 20px" }}><i className="ri-arrow-left-line"/>Back</button>
             <button type="button" onClick={handleSave}

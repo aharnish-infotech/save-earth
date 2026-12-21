@@ -4,25 +4,25 @@ import React, { useState } from "react";
 import PageLayoutPanel from "./PageLayoutPanel";
 import PageMap from "./PageMap";
 import {
-  AnnexureNumbering, BlockCondition, CONDITION_LABELS, PAGE_BREAK_LABELS, PageBreak, ReportBlock, TYPE_COLORS, TYPE_LABELS, planPages, printedBlockTitles,
+  BlockCondition, CONDITION_LABELS, PAGE_BREAK_LABELS, PageBreak, ReportBlock, ReportFormatSettings, TYPE_COLORS, TYPE_LABELS, planPages, printedBlockTitles,
 } from "./model";
 
 interface Props {
   blocks: ReportBlock[];
   onChange: (next: ReportBlock[]) => void;
-  annexureNumbering: AnnexureNumbering;
+  numbering: Pick<ReportFormatSettings, "annexureNumbering" | "numberSections">;
 }
 
 const ICON_BTN: React.CSSProperties = { width:32, height:32, border:"none", cursor:"pointer", borderRadius:8, display:"flex", alignItems:"center", justifyContent:"center" };
 
-export default function BlockBuilder({ blocks, onChange, annexureNumbering }: Props) {
+export default function BlockBuilder({ blocks, onChange, numbering }: Props) {
   const [dragBlockIdx, setDragBlockIdx] = useState<number | null>(null);
   const [dragOverIdx,  setDragOverIdx]  = useState<number | null>(null);
   const [dragItemKey,  setDragItemKey]  = useState<string | null>(null);
   const [dragItemOver, setDragItemOver] = useState<string | null>(null);
   const [renamingId,   setRenamingId]   = useState<string | null>(null);
 
-  const printed = printedBlockTitles(blocks, annexureNumbering);
+  const printed = printedBlockTitles(blocks, numbering);
   const patch = (id: string, p: Partial<ReportBlock>) => onChange(blocks.map(b => b.id === id ? { ...b, ...p } : b));
 
   const moveBlock = (from: number, to: number) => {

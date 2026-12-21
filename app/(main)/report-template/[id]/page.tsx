@@ -8,7 +8,8 @@ import { getLevelPath } from "@/lib/data/org-units";
 import BlockBuilder from "../_shared/BlockBuilder";
 import FormatSettingsForm from "../_shared/FormatSettingsForm";
 import OrgUnitMultiSelect from "../_shared/OrgUnitMultiSelect";
-import { ReportBlock, ReportFormatSettings, SEED_TEMPLATES, STATUS_CFG, TemplateStatus, blocksForBank, findScopeConflicts, settingsForBank } from "../_shared/model";
+import { ReportBlock, ReportFormatSettings, SEED_TEMPLATES, STATUS_CFG, TemplateStatus, findScopeConflicts } from "../_shared/model";
+import { blocksForFormat, getFormat, settingsForFormat } from "../_shared/formats";
 import { useTemplateViews } from "../_shared/useTemplates";
 
 type Tab = "scope" | "format" | "blocks";
@@ -34,8 +35,8 @@ export default function EditReportTemplatePage() {
   const [name,        setName]        = useState(tpl.name);
   const [description, setDescription] = useState(tpl.description);
   const [status,      setStatus]      = useState<TemplateStatus>(tpl.status);
-  const [settings,    setSettings]    = useState<ReportFormatSettings>(() => settingsForBank(tpl.bankIfsc));
-  const [blocks,      setBlocks]      = useState<ReportBlock[]>(() => blocksForBank(tpl.bankIfsc));
+  const [settings,    setSettings]    = useState<ReportFormatSettings>(() => settingsForFormat(tpl.formatId));
+  const [blocks,      setBlocks]      = useState<ReportBlock[]>(() => blocksForFormat(tpl.formatId));
   const [toast,       setToast]       = useState<{ msg: string; ok: boolean } | null>(null);
 
   const conflicts = findScopeConflicts(SEED_TEMPLATES, tpl.bankIfsc, unitCodes, tpl.id);
@@ -83,7 +84,7 @@ export default function EditReportTemplatePage() {
           <div style={{ flex:1, minWidth:0 }}>
             <div style={{ fontSize:14, fontWeight:700, color:"#111827" }}>{name || tpl.name}</div>
             <div style={{ fontSize:12, color:"#9ca3af", display:"flex", gap:8, marginTop:2, flexWrap:"wrap" }}>
-              <span>{bank.name}</span><span>·</span><span style={{ color:"#374151", fontWeight:600 }}>{tpl.circle}</span><span>·</span><span>{tpl.id} · {tpl.version}</span>
+              <span>{bank.name}</span><span>·</span><span style={{ color:"#374151", fontWeight:600 }}>{tpl.circle}</span><span>·</span><span>{tpl.id} · {tpl.version}</span><span>·</span><span>Based on {getFormat(tpl.formatId).name}</span>
             </div>
           </div>
         </div>
@@ -130,7 +131,7 @@ export default function EditReportTemplatePage() {
           </>
         )}
         {tab === "format" && <FormatSettingsForm bank={bank} unitCodes={unitCodes} settings={settings} onChange={setSettings}/>}
-        {tab === "blocks" && <BlockBuilder blocks={blocks} onChange={setBlocks} annexureNumbering={settings.annexureNumbering}/>}
+        {tab === "blocks" && <BlockBuilder blocks={blocks} onChange={setBlocks} numbering={settings}/>}
       </div>
 
       {toast && (

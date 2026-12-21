@@ -40,7 +40,9 @@ The UI is built and merged. This issue covers the backend, persistence and the r
 3. **Edit (`/report-template/[id]`)** — same three areas as tabs.
 4. **List / View** — show bank logo and mapped offices ("LHO Ahmedabad, LHO Bhopal +1 more").
 5. **Printed report (`/report/[id]`)** — cover logo now comes from Bank Master (falls back to a short-name tile).
-6. **Bank presets** — choosing a bank pre-fills format + blocks from that bank's sample report (`settingsForBank`, `blocksForBank` in `_shared/model.ts`).
+6. **Report formats** — 7 starting formats (Standard, SBI LHO, SBI Mumbai, Canara, BoM, PSB, UBI) derived page-by-page from the samples (`_shared/formats.ts`, analysis in `REPORT_FORMAT_ANALYSIS.md`). Step 1 has a "Start from report format" picker; the template stores `formatId` it was based on.
+7. **Section catalogue** — 32 sections (`DEFAULT_BLOCKS`), incl. risk summary sheet, supply details, protective devices, performance, power factor, other risks, AC details, asset & AMC register.
+8. **Keep together** per section (`page.keepTogether` → `break-inside: avoid`) and **section numbering** setting (`numberSections` → "1. General Information").
 
 All domain types live in `app/(main)/report-template/_shared/model.ts` — use them as the API contract.
 
@@ -173,6 +175,7 @@ Each block carries `page: BlockPageLayout` (saved inside `blocks` JSON):
 | `imagesPerPage` | `1, 2, 4, 6` | Image blocks only. `1` = each image fills a page (electricity bill, layout, SLD) |
 | `imageFit` | `FIT` / `FILL` | `FIT` keeps the whole document visible (bills, SLD); `FILL` crops photos to the cell |
 | `showCaption` | boolean | Print the image title under each image |
+| `keepTogether` | boolean | Never split the section across pages — move it to the next page if it does not fit (`break-inside: avoid`). Long sections leave this off and repeat table headers |
 
 Renderer contract — `blockPageStyle()` in `model.ts` returns the print CSS for each block wrapper:
 
@@ -202,6 +205,10 @@ Renderer contract — `blockPageStyle()` in `model.ts` returns the print CSS for
 
 ---
 
+## Report formats
+
+`ReportFormat` (`formats.ts`) = ordered `sections[]` (`id`, bank heading, annexure flag, condition, page overrides) + partial `settings`. Creating a template copies the format once (`blocksForFormat`, `settingsForFormat`); unlisted catalogue sections are kept hidden so users can switch them on. Persist formats in a `report_formats` table (JSON `sections`, `settings`) so new bank formats can be added without a deploy; store `base_format_id` on `report_templates`.
+
 ## Acceptance criteria
 
 - [ ] Bank logo uploaded once in Banks appears in Report Template picker, template list/view/edit and the printed report cover/header
@@ -216,6 +223,9 @@ Renderer contract — `blockPageStyle()` in `model.ts` returns the print CSS for
 - [ ] Full page / New page / Continue, orientation, images per page, fit and captions are honoured by the PDF
 - [ ] Electricity bill, declaration letter, cover, branch layout and SLD print on their own pages by default
 - [ ] Skipped (hidden / condition not met) blocks never produce blank pages
+- [ ] Each of the 7 formats reproduces its sample's section order, headings and page breaks (compare with REPORT_FORMAT_ANALYSIS.md §1)
+- [ ] "Keep together" sections never split; long tables repeat their header row on continuation pages
+- [ ] Section numbering prints "1. …, 2. …" when enabled, skipping cover, declaration and attachments
 - [ ] Editing an Active template creates a new version; old reports reprint with their original version
 - [ ] Work order per circle overrides the template default on the declaration page
 - [ ] `npx tsc --noEmit` passes

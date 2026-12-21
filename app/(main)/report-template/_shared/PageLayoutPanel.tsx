@@ -102,6 +102,13 @@ export default function PageLayoutPanel({ block, onChange }: Props) {
         </div>
       </div>
 
+      {!isImages && (
+        <label style={{ display:"flex", alignItems:"center", gap:8, marginTop:12, fontSize:12, color:"#374151", cursor:"pointer" }}>
+          <input type="checkbox" checked={p.keepTogether} onChange={e => set("keepTogether", e.target.checked)}/>
+          <span><strong>Keep together</strong> — don’t split this section across two pages (moves it to the next page if it doesn’t fit)</span>
+        </label>
+      )}
+
       {/* Image options */}
       {isImages && (
         <div style={{ display:"grid", gridTemplateColumns:"1.6fr 0.8fr", gap:16, marginTop:14 }}>

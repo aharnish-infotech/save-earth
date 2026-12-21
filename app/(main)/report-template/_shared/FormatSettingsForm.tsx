@@ -202,6 +202,7 @@ export default function FormatSettingsForm({ bank, unitCodes, settings: s, onCha
               </select>
             </div>
           </div>
+          <Toggle on={s.numberSections} onChange={v => set("numberSections", v)} label="Number sections 1, 2, 3…" hint="e.g. “1. General Information”, “2. Electrical Supply Details” (Bank of Maharashtra style)"/>
         </Section>
 
         {/* Page furniture */}
