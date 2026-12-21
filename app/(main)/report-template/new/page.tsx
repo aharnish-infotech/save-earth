@@ -10,7 +10,6 @@ import BankPicker from "../_shared/BankPicker";
 import BlockBuilder from "../_shared/BlockBuilder";
 import FormatSettingsForm from "../_shared/FormatSettingsForm";
 import OrgUnitMultiSelect from "../_shared/OrgUnitMultiSelect";
-import { blocksForFormat, defaultFormatId, formatsForBank, getFormat, settingsForFormat } from "../_shared/formats";
 import {
   DEFAULT_BLOCKS, DEFAULT_SETTINGS, ReportBlock, ReportFormatSettings, SEED_TEMPLATES,
   cloneBlocks, cloneSettings, describeScope, findScopeConflicts,
@@ -44,7 +43,6 @@ export default function NewReportTemplatePage() {
   const [step,        setStep]        = useState<Step>(1);
   const [bankIfsc,    setBankIfsc]    = useState("");
   const [unitCodes,   setUnitCodes]   = useState<string[]>([]);
-  const [formatId,    setFormatId]    = useState("STANDARD");
   const [name,        setName]        = useState("");
   const [description, setDescription] = useState("");
   const [saveAs,      setSaveAs]      = useState<SaveAs>("Draft");
@@ -63,25 +61,18 @@ export default function NewReportTemplatePage() {
   const selectBank = (ifsc: string) => {
     if (ifsc === bankIfsc) return;
     setBankIfsc(ifsc);
-    setUnitCodes([]);
-    applyFormat(defaultFormatId(ifsc));
-  };
-
-  const applyFormat = (id: string) => {
-    setFormatId(id);
-    setSettings(settingsForFormat(id));
-    setBlocks(blocksForFormat(id));
+    setUnitCodes([]);   // offices belong to a bank — a new bank starts with none
   };
 
   const goTo = (n: Step) => { if (n === 1 || step1Valid) { setStep(n); window.scrollTo({ top: 0, behavior: "smooth" }); } };
 
   const handleSave = () => {
-    if (saveAs === "Active" && conflicts.length > 0) {
-      showToast(`Overlaps with ${conflicts.map(c => c.templateId).join(", ")} — save as Draft or change the mapped offices.`, false);
+    if (conflicts.length > 0) {
+      showToast(`Already mapped in ${conflicts.map(c => c.templateId).join(", ")} — remove the office there first.`, false);
       setStep(1);
       return;
     }
-    // POST /api/v1/report-templates — { bankIfsc, unitCodes, formatId, name, description, status, settings, blocks }
+    // POST /api/v1/report-templates — { bankIfsc, unitCodes, name, description, status, settings, blocks }
     showToast("Report template saved");
     setTimeout(() => router.push("/report-template"), 1400);
   };
@@ -141,7 +132,6 @@ export default function NewReportTemplatePage() {
             <div style={{ fontSize:12, color:"#9ca3af", display:"flex", gap:8, flexWrap:"wrap" }}>
               <span>{bank.name}</span><span>·</span>
               <span style={{ color:"#374151", fontWeight:600 }}>{scopeLabel}</span><span>·</span>
-              <span>{getFormat(formatId).name}</span><span>·</span>
               <span style={{ color: saveAs === "Active" ? "#16a34a" : "#2563eb", fontWeight:600 }}>{saveAs}</span>
             </div>
           </div>
@@ -158,26 +148,6 @@ export default function NewReportTemplatePage() {
           <div style={CARD}>
             <CardTitle title="Select Bank" hint="Banks and logos come from Banking Structure → Banks" required/>
             <BankPicker banks={banks} value={bankIfsc} onChange={selectBank}/>
-            {bank && (
-              <div style={{ marginTop:16, borderTop:"1px solid #f3f4f6", paddingTop:14 }}>
-                <div style={{ fontSize:11, fontWeight:700, color:"#6b7280", textTransform:"uppercase", letterSpacing:"0.05em", marginBottom:8, display:"flex", alignItems:"center", gap:6 }}>
-                  <i className="ri-magic-line" style={{ color:"#7c3aed" }}/>Start from report format
-                </div>
-                <div role="radiogroup" aria-label="Report format" style={{ display:"grid", gridTemplateColumns:"repeat(2,1fr)", gap:10 }}>
-                  {formatsForBank(bankIfsc).map(f => {
-                    const on = formatId === f.id;
-                    return (
-                      <button type="button" role="radio" aria-checked={on} key={f.id} onClick={() => applyFormat(f.id)}
-                        style={{ textAlign:"left", padding:"10px 12px", borderRadius:9, cursor:"pointer", border: on ? "1.5px solid #7c3aed" : "1px solid #e5e7eb", background: on ? "#f5f3ff" : "#fff" }}>
-                        <span style={{ display:"block", fontSize:13, fontWeight:700, color: on ? "#7c3aed" : "#111827" }}>{f.name}</span>
-                        <span style={{ display:"block", fontSize:11, color:"#9ca3af", marginTop:2 }}>{f.sections.length} sections · {f.source}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div style={{ fontSize:11, color:"#9ca3af", marginTop:8 }}>Sets section order, headings, page layout and format settings. Everything stays editable in the next steps. Changing bank or format resets them.</div>
-              </div>
-            )}
           </div>
 
           {bank && (
@@ -216,11 +186,7 @@ export default function NewReportTemplatePage() {
                 );
               })}
             </div>
-            {saveAs === "Active" && conflicts.length > 0 && (
-              <div style={{ marginTop:10, fontSize:12, color:"#b45309", display:"flex", gap:6 }}>
-                <i className="ri-error-warning-line"/>Resolve the office overlap above before saving as Active.
-              </div>
-            )}
+
           </div>
 
           <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>

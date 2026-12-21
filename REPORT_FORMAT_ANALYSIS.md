@@ -127,7 +127,7 @@ Legend — **FULL** = section alone on its page(s) · **NEW** = starts a new pag
 | 33-section catalogue covering every section in all six samples (+ ATM load sheet, W66) | `DEFAULT_BLOCKS` in `model.ts` |
 | Page defaults from section 2 above | `PAGE_DEFAULTS` in `model.ts` |
 | 7 starting formats — Standard, SBI LHO, SBI Mumbai, Canara, BoM, PSB, UBI — with each bank's order, headings, numbering, page layout and settings | `REPORT_FORMATS` in `formats.ts` |
-| "Start from report format" picker when creating a template | `/report-template/new`, step 1 |
+| ~~"Start from report format" picker~~ — **removed** (product decision): new templates start from the standard defaults; the formats remain only as a configuration guide | — |
 | Per-section: Continue / New page / Full page, orientation, images per page, fit, captions, **keep together** | Report Blocks step → expand a section |
 | Annexure numbering + **section numbering (1, 2, 3…)** | Branding & Format → Checklist Presentation |
 | Page Map preview of the resulting pages | Report Blocks step |

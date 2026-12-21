@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { getLevelStyle } from "@/lib/bank-hierarchy-store";
 import { getBankOrgUnits, getLevelPath, unitLabel } from "@/lib/data/org-units";
 import { ReportTemplateRecord, findScopeConflicts } from "./model";
@@ -10,7 +11,7 @@ interface Props {
   bankName: string;
   value: string[];                       // selected unit codes
   onChange: (codes: string[]) => void;
-  templates: ReportTemplateRecord[];     // to flag offices already used by other Active templates
+  templates: ReportTemplateRecord[];     // to find offices already mapped in other templates
   excludeTemplateId?: string;
 }
 
@@ -18,6 +19,9 @@ const CHIP_LIMIT = 24;
 
 /**
  * Searchable multi-select of a bank's offices at every hierarchy level.
+ * Offices not yet mapped are listed first and can be selected; offices already
+ * mapped in another (Active or Draft) template are listed at the bottom, locked,
+ * with a link to that template — the mapping must be removed there first.
  * Selected offices show as removable capsules above the search box.
  */
 export default function OrgUnitMultiSelect({ bankIfsc, bankName, value, onChange, templates, excludeTemplateId }: Props) {
@@ -42,28 +46,32 @@ export default function OrgUnitMultiSelect({ bankIfsc, bankName, value, onChange
     return q ? units.filter(u => u.name.toLowerCase().includes(q) || u.code.toLowerCase().includes(q) || u.levelName.toLowerCase().includes(q)) : units;
   }, [units, search]);
 
+
+  // Offices already mapped in another non-archived template of this bank.
+  const claimedBy = useMemo(() => {
+    const map: Record<string, { id: string; name: string }> = {};
+    templates
+      .filter(t => t.status !== "Archived" && t.bankIfsc === bankIfsc && t.id !== excludeTemplateId)
+      .forEach(t => t.unitCodes.forEach(c => { map[c] = { id: t.id, name: t.name }; }));
+    return map;
+  }, [templates, bankIfsc, excludeTemplateId]);
+
+  const available = useMemo(() => filtered.filter(u => !claimedBy[u.code] || value.includes(u.code)), [filtered, claimedBy, value]);
+  const mapped    = useMemo(() => filtered.filter(u =>  claimedBy[u.code] && !value.includes(u.code)), [filtered, claimedBy, value]);
+
   const groups = useMemo(() => {
-    const out: { level: string; levelName: string; items: typeof filtered }[] = [];
-    for (const u of filtered) {
+    const out: { level: string; levelName: string; items: typeof available }[] = [];
+    for (const u of available) {
       const g = out.find(x => x.level === u.level);
       if (g) g.items.push(u); else out.push({ level: u.level, levelName: u.levelName, items: [u] });
     }
     return out;
-  }, [filtered]);
-
-  // Offices already mapped in another Active template of this bank.
-  const claimedBy = useMemo(() => {
-    const map: Record<string, string> = {};
-    templates
-      .filter(t => t.status === "Active" && t.bankIfsc === bankIfsc && t.id !== excludeTemplateId)
-      .forEach(t => t.unitCodes.forEach(c => { map[c] = t.id; }));
-    return map;
-  }, [templates, bankIfsc, excludeTemplateId]);
+  }, [available]);
 
   const conflicts = findScopeConflicts(templates, bankIfsc, value, excludeTemplateId);
 
   const toggle = (code: string) => onChange(value.includes(code) ? value.filter(c => c !== code) : [...value, code]);
-  const filteredCodes = filtered.map(u => u.code);
+  const filteredCodes = available.map(u => u.code);   // "Select all" never picks mapped offices
   const allOn  = filteredCodes.length > 0 && filteredCodes.every(c => value.includes(c));
   const someOn = filteredCodes.some(c => value.includes(c));
   const toggleAll = () => onChange(allOn
@@ -126,7 +134,7 @@ export default function OrgUnitMultiSelect({ bankIfsc, bankName, value, onChange
             onFocus={() => setOpen(true)}
             onKeyDown={e => {
               if (e.key === "Escape") setOpen(false);
-              if (e.key === "Enter" && filtered[0]) { e.preventDefault(); toggle(filtered[0].code); }
+              if (e.key === "Enter" && available[0]) { e.preventDefault(); toggle(available[0].code); }
             }}
             placeholder={value.length ? "Add more offices…" : `Search or select ${getLevelPath(bankIfsc)}…`}
             style={{ flex:1, padding:"10px 0", border:"none", outline:"none", fontSize:13, color:"#374151", background:"transparent" }}
@@ -144,17 +152,18 @@ export default function OrgUnitMultiSelect({ bankIfsc, bankName, value, onChange
           <div id="org-unit-listbox" role="listbox" aria-multiselectable="true"
             style={{ position:"absolute", top:"calc(100% + 4px)", left:0, right:0, background:"#fff", border:"1px solid #e5e7eb", borderRadius:10, boxShadow:"0 8px 24px rgba(0,0,0,0.12)", zIndex:50, overflow:"hidden" }}>
             {/* Select all */}
-            <button type="button" onClick={toggleAll} disabled={filtered.length === 0}
+            <button type="button" onClick={toggleAll} disabled={available.length === 0}
               style={{ width:"100%", display:"flex", alignItems:"center", gap:10, padding:"10px 14px", border:"none", borderBottom:"1px solid #f3f4f6", background:"#fafafa", cursor:"pointer", textAlign:"left" }}>
               <span style={{ width:16, height:16, borderRadius:4, border:`1.5px solid ${someOn ? "#2563eb" : "#cbd5e1"}`, background: allOn ? "#2563eb" : "#fff", display:"flex", alignItems:"center", justifyContent:"center" }}>
                 {allOn ? <i className="ri-check-line" style={{ color:"#fff", fontSize:12 }}/> : someOn ? <span style={{ width:8, height:2, background:"#2563eb" }}/> : null}
               </span>
-              <span style={{ fontSize:13, fontWeight:700, color:"#111827" }}>{search ? `Select all matching (${filtered.length})` : `Select all (${units.length})`}</span>
+              <span style={{ fontSize:13, fontWeight:700, color:"#111827" }}>{search ? `Select all matching (${available.length})` : `Select all available (${available.length})`}</span>
               <span style={{ marginLeft:"auto", fontSize:10, fontWeight:700, color:"#9ca3af", textTransform:"uppercase", letterSpacing:"0.06em" }}>{getLevelPath(bankIfsc)}</span>
             </button>
 
             <div style={{ maxHeight:280, overflowY:"auto" }}>
-              {groups.length === 0 && <div style={{ padding:"16px 14px", fontSize:13, color:"#9ca3af", textAlign:"center" }}>No offices match “{search}”</div>}
+              {groups.length === 0 && mapped.length === 0 && <div style={{ padding:"16px 14px", fontSize:13, color:"#9ca3af", textAlign:"center" }}>No offices match “{search}”</div>}
+              {groups.length === 0 && mapped.length > 0 && <div style={{ padding:"12px 14px", fontSize:12, color:"#9ca3af", textAlign:"center" }}>No unmapped offices{search ? ` match “${search}”` : ""} — all are already in other templates.</div>}
               {groups.map(g => {
                 const st = getLevelStyle(g.level);
                 return (
@@ -164,7 +173,6 @@ export default function OrgUnitMultiSelect({ bankIfsc, bankName, value, onChange
                     </div>
                     {g.items.map(u => {
                       const on = value.includes(u.code);
-                      const owner = claimedBy[u.code];
                       const parent = u.parentCode ? byCode[u.parentCode] : undefined;
                       return (
                         <button type="button" role="option" aria-selected={on} key={u.code} onClick={() => toggle(u.code)}
@@ -177,13 +185,40 @@ export default function OrgUnitMultiSelect({ bankIfsc, bankName, value, onChange
                           <span style={{ fontSize:12, fontWeight:700, color:st.color, fontFamily:"monospace", minWidth:84 }}>{u.code}</span>
                           <span style={{ fontSize:13, color:"#374151" }}>— {u.name}</span>
                           {parent && <span style={{ fontSize:11, color:"#9ca3af" }}>under {parent.level === "HO" ? "HO" : `${parent.level} ${parent.name}`}</span>}
-                          {owner && <span title={`Already mapped in active template ${owner}`} style={{ marginLeft:"auto", fontSize:10, fontWeight:700, color:"#b45309", background:"#fef3c7", borderRadius:4, padding:"1px 6px" }}>{owner}</span>}
                         </button>
                       );
                     })}
                   </div>
                 );
               })}
+
+              {/* Already mapped elsewhere — locked until removed from that template */}
+              {mapped.length > 0 && (
+                <div style={{ borderTop:"2px solid #f3f4f6" }}>
+                  <div style={{ padding:"8px 14px 6px", fontSize:10, fontWeight:700, color:"#9ca3af", textTransform:"uppercase", letterSpacing:"0.07em", background:"#fafafa", position:"sticky", top:0, display:"flex", alignItems:"center", gap:6 }}>
+                    <i className="ri-lock-line"/>Already mapped in other templates · {mapped.length}
+                  </div>
+                  {mapped.map(u => {
+                    const owner = claimedBy[u.code];
+                    return (
+                      <div key={u.code} role="option" aria-selected={false} aria-disabled="true"
+                        title={`Remove ${u.code} from ${owner.id} first, then add it here`}
+                        style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 14px", borderBottom:"1px solid #f9fafb", background:"#fcfcfd", cursor:"not-allowed" }}>
+                        <i className="ri-lock-line" style={{ fontSize:14, color:"#cbd5e1", width:16, textAlign:"center" }}/>
+                        <span style={{ fontSize:12, fontWeight:700, color:"#9ca3af", fontFamily:"monospace", minWidth:84 }}>{u.code}</span>
+                        <span style={{ fontSize:13, color:"#9ca3af" }}>— {u.name}</span>
+                        <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:8, flexShrink:0 }}>
+                          <span style={{ fontSize:11, color:"#6b7280" }}>in <strong style={{ color:"#b45309" }}>{owner.id}</strong> {owner.name}</span>
+                          <Link href={`/report-template/${owner.id}`} target="_blank" rel="noopener noreferrer"
+                            style={{ fontSize:11, fontWeight:700, color:"#2563eb", textDecoration:"none", border:"1px solid #bfdbfe", background:"#eff6ff", borderRadius:6, padding:"2px 8px", cursor:"pointer" }}>
+                            Open to remove
+                          </Link>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -191,14 +226,14 @@ export default function OrgUnitMultiSelect({ bankIfsc, bankName, value, onChange
 
       <div style={{ fontSize:11, color:"#9ca3af", marginTop:8, display:"flex", gap:5, lineHeight:1.5 }}>
         <i className="ri-information-line" style={{ marginTop:1 }}/>
-        <span>An office covers every branch under it. If a branch falls under two templates, the more specific office wins (Branch → RBO → AO → LHO → HO).</span>
+        <span>Only offices not yet mapped can be selected; mapped ones are listed at the bottom of the list — remove them from their template first. An office covers every branch under it; if a branch falls under two templates, the more specific office wins (Branch → RBO → AO → LHO → HO).</span>
       </div>
 
       {conflicts.length > 0 && (
         <div role="alert" style={{ marginTop:10, background:"#fffbeb", border:"1px solid #fcd34d", borderRadius:10, padding:"10px 14px", display:"flex", gap:10 }}>
           <i className="ri-error-warning-line" style={{ color:"#d97706", fontSize:16, marginTop:1 }}/>
           <div style={{ fontSize:12, color:"#92400e", lineHeight:1.6 }}>
-            <strong>Already mapped in active templates.</strong> An office can belong to only one active template. Save as Draft, or remove:
+            <strong>Already mapped in other templates.</strong> An office can belong to only one template. Remove it there first, or remove it here:
             <ul style={{ margin:"4px 0 0", paddingLeft:18 }}>
               {conflicts.map(c => (
                 <li key={c.templateId}><strong>{c.templateId}</strong> {c.templateName} — {c.unitCodes.map(code => unitLabel(bankIfsc, code)).join(", ")}</li>

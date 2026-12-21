@@ -44,7 +44,7 @@ The design was derived from a page-by-page study of six real bank reports (`REPO
 | File | Contains |
 |---|---|
 | `app/(main)/report-template/_shared/model.ts` | All types, 33-section catalogue `DEFAULT_BLOCKS`, `DEFAULT_SETTINGS`, `PAGE_DEFAULTS`, `EXCLUDED_FROM_PDF`, `resolveTemplate()`, `findScopeConflicts()`, `printedBlockTitles()`, `blockPageStyle()`, `planPages()`, `enforcePinned()` |
-| `_shared/formats.ts` | 7 starting formats `REPORT_FORMATS`, `blocksForFormat()`, `settingsForFormat()` |
+| `_shared/formats.ts` | **Prototype seed only** — gives the demo templates (RT-001…) realistic saved layouts. Not a product feature; do not port. |
 | `_shared/OrgUnitMultiSelect.tsx` | Mapped-offices dropdown (all hierarchy levels, Select all, capsules) |
 | `_shared/FormatSettingsForm.tsx` | Branding & Format form + live cover preview |
 | `_shared/BlockBuilder.tsx`, `PageLayoutPanel.tsx`, `PageMap.tsx` | Section builder, page settings, page map |
@@ -53,7 +53,7 @@ The design was derived from a page-by-page study of six real bank reports (`REPO
 | `lib/data/org-units.ts` | Org units of every level (seed stand-in for `org_units`) |
 | `lib/constants/report.ts` | `COMPANY_INFO`, `RISK_LEVELS`, `RISK_COLOURS`, `generateReportFileName()` |
 
-Seed arrays to replace with API data: `SEED_TEMPLATES`, `DEFAULT_BANKS`, org-unit `SEEDS`, `REPORT_FORMATS` (move to DB, keep file as seed).
+Seed arrays to replace with API data: `SEED_TEMPLATES`, `DEFAULT_BANKS`, org-unit `SEEDS`. `formats.ts` is demo data only and can be deleted once real templates load from the API.
 
 ---
 
@@ -65,7 +65,6 @@ Seed arrays to replace with API data: `SEED_TEMPLATES`, `DEFAULT_BANKS`, org-uni
 | **Mapped office (unit)** | An org unit of the bank at **any** level — HO, LHO/Zone, AO/Circle, RBO/Region, Branch. Mapping covers every branch under it. |
 | **Section (block)** | One part of the printed report (Cover, Checklist, Load Sheet…). 33 exist in the catalogue. |
 | **Item** | A field / question / column inside a section that can be shown or hidden. |
-| **Format** | A starting layout derived from a bank's sample report (7 exist). A template copies a format once. |
 | **Settings** | Branding & formatting: logos, title, year, numbering, answer style, footer, normal ranges, work order. |
 | **Page layout** | Per section: Continue / New page / Full page, orientation, images per page, fit, captions, keep together, "NA" for missing photos. |
 | **Version** | Immutable snapshot of settings + sections. Every generated report stores the version it used. |
@@ -93,7 +92,6 @@ Seed arrays to replace with API data: `SEED_TEMPLATES`, `DEFAULT_BANKS`, org-uni
 Bank (logo, short name, brand colour)
  └── Report Template  ── status: DRAFT | ACTIVE | ARCHIVED
       ├── Mapped offices  (org units, any level, many)  [+ optional per-office work order]
-      ├── base_format_id  (which of the 7 formats it started from)
       └── Versions (immutable)
            ├── settings  : ReportFormatSettings (JSON)
            └── blocks    : ReportBlock[]         (JSON, array order = print order)
@@ -110,12 +108,15 @@ Audit ──► Generated Report ──► report_template_version_id  (frozen f
 ### 6.1 Create template (`/report-template/new`)
 1. **Bank & Offices**
    - Pick a bank (only Active banks; logo shown from Bank Master).
-   - Pick a **starting format** — the bank's own formats first, then "Standard ORBIT format". Changing bank or format resets steps 2–3 to that format.
-   - **Mapped Offices** — one searchable dropdown listing the bank's units at every level, grouped by level; "Select all" (selects all / all matching search); selections show as capsules with ×; "Clear all". Offices already mapped in another **Active** template are flagged with that template's ID.
+   - **No starting-format picker** (product decision): every new template starts fresh from the standard defaults — `DEFAULT_SETTINGS` + the full section catalogue `DEFAULT_BLOCKS` in catalogue order.
+   - **Mapped Offices** — one searchable dropdown listing the bank's units at every level:
+     - **Top part — available offices** (not mapped in any other Active or Draft template), grouped by level, selectable. "Select all" selects every available office (or every available match of the search). Selections show as capsules with ×; "Clear all".
+     - **Bottom part — "Already mapped in other templates"**: those offices are listed **locked** (not selectable) with the owning template's ID and name and an **"Open to remove"** link (new tab). To use such an office, the user first removes it from that template, then adds it here.
+     - Offices of **Archived** templates are free again and appear in the available part.
    - Name (required, ≤120), description (≤500), Save as Draft / Active.
 2. **Branding & Format** — all settings in §8.2, with live cover preview. Bank logo is read-only here ("Change in Bank Master").
 3. **Report Blocks** — reorder (drag), show/hide sections and items, rename headings, "Print when" condition, page layout per section, Page Map preview. Certified Auditor is locked last. "Never printed" list is read-only.
-4. **Save** → `POST /api/v1/report-templates`. If status = Active and an office is already mapped in another Active template → `409`, UI returns to step 1 with the conflict shown.
+4. **Save** → `POST /api/v1/report-templates`. If any office is already mapped in another non-archived template (race with another user) → `409`, UI returns to step 1 with the conflict shown.
 
 ### 6.2 Edit template (`/report-template/[id]`)
 Tabs: Offices & Details · Branding & Format · Report Blocks. **Update** → `PATCH`. If settings or blocks changed → **new version** (`v2.1 → v2.2`); old version stays for reprints.
@@ -139,23 +140,6 @@ model Bank {
   reportTemplates ReportTemplate[]
 }
 
-// ── Formats (starting layouts) ───────────────────────────────────────────────
-model ReportFormat {
-  id        String   @id                       // "STANDARD", "SBIN_STANDARD", "CNRB" …
-  bankId    String?  @map("bank_id")           // null = available for every bank
-  name      String   @db.VarChar(120)
-  source    String   @db.VarChar(255)          // sample it was derived from
-  settings  Json                                // Partial<ReportFormatSettings>
-  sections  Json                                // FormatSection[]
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt      @map("updated_at")
-
-  bank Bank? @relation(fields: [bankId], references: [id])
-  @@index([bankId])
-  @@map("report_formats")
-}
-
 // ── Templates ─────────────────────────────────────────────────────────────────
 enum TemplateStatus { DRAFT ACTIVE ARCHIVED }
 
@@ -163,7 +147,6 @@ model ReportTemplate {
   id               String         @id @default(uuid())
   displayId        String         @unique @map("display_id")        // "RT-001"
   bankId           String         @map("bank_id")
-  baseFormatId     String         @map("base_format_id")
   auditTemplateId  String?        @map("audit_template_id")         // set when auto-created
   name             String         @db.VarChar(120)
   description      String?        @db.VarChar(500)
@@ -176,7 +159,6 @@ model ReportTemplate {
   deletedAt        DateTime?      @map("deleted_at")
 
   bank           Bank                    @relation(fields: [bankId], references: [id])
-  baseFormat     ReportFormat            @relation(fields: [baseFormatId], references: [id])
   units          ReportTemplateUnit[]
   versions       ReportTemplateVersion[] @relation("TemplateVersions")
   currentVersion ReportTemplateVersion?  @relation("CurrentVersion", fields: [currentVersionId], references: [id])
@@ -317,7 +299,6 @@ The renderer prints these in "Normal Range" columns **and** uses them for OK / O
 ```json
 {
   "bankId": "uuid",
-  "baseFormatId": "SBIN_STANDARD",
   "name": "SBI Standard Branch Report",
   "description": "…",
   "status": "ACTIVE",
@@ -355,19 +336,21 @@ error 422 "No active report template for {bank} / {branch}"
 - Mapping HO = whole bank, including offices/branches added later.
 - Expose as `GET /api/v1/report-templates/resolve?branchId=` (used by preview and generator).
 
-### 9.2 Conflicts
-- The **same office** may be mapped in only **one Active** template of a bank → `409` with `{ conflicts: [{ templateId, displayId, name, unitIds }] }`.
-- Parent/child overlap is allowed (that is how overrides work). Drafts may overlap.
-- Check on create, update and on status change to Active, **inside the write transaction**: `SELECT … FOR UPDATE` on the bank's Active templates, then check `report_template_units`, then write.
+### 9.2 One office → one template
+- An office may be mapped in only **one non-archived (Active or Draft) template** of a bank. To move it, remove it from the other template first. → otherwise `409` with `{ conflicts: [{ templateId, displayId, name, unitIds }] }`.
+- **Archived** templates release their offices (they stay readable for reprints).
+- Un-archiving a template whose offices were re-used elsewhere → `409` listing those offices.
+- Parent/child overlap **is** allowed (e.g. HO in one template, RBO-1 in another) — the more specific office wins (§9.1).
+- Check on create, update and un-archive **inside the write transaction**: `SELECT … FOR UPDATE` on the bank's non-archived templates, then check `report_template_units`, then write. The UI already prevents it; this protects against two users saving at once.
 
 ### 9.3 Versioning
 - Changing `settings` or `blocks` creates a new `ReportTemplateVersion` (`vMajor.Minor+1`) and points `current_version_id` to it. Name / description / status / mapped offices do not create a version.
 - Versions are immutable. Every generated report stores `report_template_version_id`; **reprints use that version** so delivered reports never change.
 - Show version history on the view page (later — see §17).
 
-### 9.4 Formats (copy once)
-- Creating a template from a format copies `settings` + full `blocks` (listed sections visible in format order; all other catalogue sections hidden after them; Certified Auditor appended last). Port `blocksForFormat()` / `settingsForFormat()`.
-- Editing a template never changes the format; editing a format never changes existing templates.
+### 9.4 New template defaults
+- A new template always starts from `DEFAULT_SETTINGS` and the complete catalogue `DEFAULT_BLOCKS` (catalogue order, default visibility, default page layout — §10). No bank-specific starting formats.
+- Bank differences (SBI, Canara, BoM, PSB, UBI…) are configured by the Super Admin in steps 2–3. `REPORT_FORMAT_ANALYSIS.md` shows what each bank's report needs, as a guide.
 
 ### 9.5 Fixed rules (cannot be changed by any template)
 - **Certified Auditor** (`certificate`) is always the last section (W60). Server re-sorts.
@@ -500,8 +483,6 @@ Render per `answerStyle` (`YES / NO`, `Yes / No`, `Complied / Not Complied`), re
 
 | Method | Endpoint | Role | Notes |
 |---|---|---|---|
-| `GET` | `/api/v1/report-formats?bankId=` | SA | bank's formats + STANDARD |
-| `GET` | `/api/v1/report-formats/:id` | SA | settings + sections |
 | `GET` | `/api/v1/report-templates?bankId=&status=&search=&cursor=&limit=` | SA | list; includes bank (name, shortName, brandColor, logoUrl), mapped-office summary, current version |
 | `GET` | `/api/v1/report-templates/:id` | SA | full: units, current version settings + blocks |
 | `POST` | `/api/v1/report-templates` | SA | §8.3; `201` with `displayId`, `version: "v1.0"` |
@@ -513,14 +494,14 @@ Render per `answerStyle` (`YES / NO`, `Yes / No`, `Complied / Not Complied`), re
 | `GET` | `/api/v1/report-templates/:id/impact` | SA | branches covered / left uncovered if archived |
 | `GET` | `/api/v1/report-templates/conflicts?bankId=&unitIds=&excludeId=` | SA | powers "already mapped" flag |
 | `GET` | `/api/v1/report-templates/resolve?branchId=` | SA, Admin, Coordinator | template + version used for a branch |
-| `GET` | `/api/v1/banks/:id/org-units?search=&level=` | SA | all levels, ordered by level then name — dropdown source |
+| `GET` | `/api/v1/banks/:id/org-units?search=&level=&excludeTemplateId=` | SA | all levels, ordered by level then name — dropdown source. Each item: `{ id, code, name, level, levelName, parentId, mappedIn: { templateId, displayId, name } \| null }` (`mappedIn` = owning non-archived template, ignoring `excludeTemplateId`) |
 | `POST` | `/api/v1/banks/:id/logo` | SA, Admin | multipart; PNG/JPG/SVG/WEBP ≤ 512 KB; returns `logoUrl` |
 | `DELETE` | `/api/v1/banks/:id/logo` | SA, Admin | |
 | `GET` | `/api/v1/reports/:auditId/pdf` | SA, Admin, Coordinator | renders; `Content-Disposition: attachment; filename="BANK_CODE_BRNAME.pdf"` |
 
 **Errors:** `400` malformed · `401` unauthenticated · `403` role · `404` not found · `409` office conflict / delete of used template · `422` validation (field-level `{ errors: [{ path, message }] }`).
 
-Never return Prisma models directly — map to DTOs (`ReportTemplateListItemDto`, `ReportTemplateDetailDto`, `ReportFormatDto`, `OrgUnitOptionDto`).
+Never return Prisma models directly — map to DTOs (`ReportTemplateListItemDto`, `ReportTemplateDetailDto`, `OrgUnitOptionDto`).
 
 ---
 
@@ -535,7 +516,6 @@ modules/report-templates/
   report-template.schema.ts         // Zod (settings, blocks, payloads)
   report-template.permissions.ts    // SUPER_ADMIN guard
   catalogue.ts                      // DEFAULT_BLOCKS, PAGE_DEFAULTS, EXCLUDED_FROM_PDF (moved from _shared/model.ts)
-  formats.seed.ts                   // REPORT_FORMATS → report_formats
 modules/report-engine/
   report-builder.ts                 // pipeline §11.1
   conditions.ts                     // §11.2
@@ -558,10 +538,10 @@ lib/constants/report.ts             // COMPANY_INFO, RISK_COLOURS, generateRepor
 | File | Change |
 |---|---|
 | `_shared/useTemplates.ts` | `useQuery(['report-templates', filters])` instead of `SEED_TEMPLATES` |
-| `new/page.tsx` | formats from `GET /report-formats`; save → `useMutation(POST)`; show 409 conflicts / 422 field errors |
+| `new/page.tsx` | initial state = `DEFAULT_SETTINGS` + `DEFAULT_BLOCKS`; save → `useMutation(POST)`; show 409 conflicts / 422 field errors |
 | `[id]/page.tsx` | load detail; save → `PATCH`; status buttons → 2-layer dialog + `PATCH …/status` |
 | `[id]/view/page.tsx` | load detail + versions |
-| `_shared/OrgUnitMultiSelect.tsx` | options from `GET /banks/:id/org-units`; conflict flags from `/conflicts` |
+| `_shared/OrgUnitMultiSelect.tsx` | options from `GET /banks/:id/org-units` — split by `mappedIn` into available (top) and locked (bottom, "Open to remove") |
 | `lib/data/banks.ts` | `useBankMaster` → `GET /banks`; logo upload → `POST /banks/:id/logo` |
 | `lib/data/org-units.ts` | delete seed after API wired |
 | `app/report/[id]/page.tsx` | render from `/reports/:auditId` data + resolved version instead of mock |
@@ -573,12 +553,11 @@ Strip UI-only fields (`expanded`, `subtitle`, `icon`, `color`, `bg`, item `label
 
 ## 15. Migration & seed
 
-1. Migration: bank columns, `report_formats`, `report_templates`, `report_template_units`, `report_template_versions`, `generated_reports.report_template_version_id`.
+1. Migration: bank columns, `report_templates`, `report_template_units`, `report_template_versions`, `generated_reports.report_template_version_id`.
 2. Backfill `banks.short_name` (SBI, BOB, PNB, CANARA, UBI, BOI, BOM, CBI, IB, UCO, PSB, …) and `brand_color`; logos uploaded via UI.
-3. Seed `report_formats` from `formats.ts` (7 rows).
-4. Migrate any existing report templates: `circle` text → `report_template_units` (map to org units; unmatched → log for manual fix); create `v1.0` from `STANDARD` or the bank format.
-5. Old generated reports: `report_template_version_id = NULL` → reprint with the branch's current template (log a warning).
-6. Rollback: down-migration drops new tables/columns; renderer falls back to the current hard-coded layout behind feature flag `REPORT_TEMPLATE_ENGINE`.
+3. Migrate any existing report templates: `circle` text → `report_template_units` (map to org units; unmatched → log for manual fix); create `v1.0` from the standard defaults. If the old data maps one office to several templates, keep it on the most recently updated non-archived template and log the others for manual review.
+4. Old generated reports: `report_template_version_id = NULL` → reprint with the branch's current template (log a warning).
+5. Rollback: down-migration drops new tables/columns; renderer falls back to the current hard-coded layout behind feature flag `REPORT_TEMPLATE_ENGINE`.
 
 ---
 
@@ -586,7 +565,7 @@ Strip UI-only fields (`expanded`, `subtitle`, `icon`, `color`, `bg`, item `label
 
 **Unit (Vitest)**
 - `resolveTemplate`: branch under RBO + LHO + HO mappings → RBO wins; only HO mapped → HO; none → error; Draft ignored.
-- `findScopeConflicts`: same unit in two Active → conflict; parent/child → none; Draft → none.
+- `findScopeConflicts`: same unit in another Active or Draft template → conflict; Archived → none; parent/child → none.
 - `printedBlockTitles`: ROMAN/ALPHA/NUMERIC/NONE; hidden annexures not counted; `numberSections` skips cover/declaration/attachments.
 - `planPages`: FULL_PAGE isolates; LANDSCAPE isolates; FLOW joins.
 - `enforcePinned`: certificate always last after any reorder.
@@ -600,7 +579,7 @@ Strip UI-only fields (`expanded`, `subtitle`, `icon`, `color`, `bg`, item `label
 - Logo: wrong MIME / > 512 KB → 422.
 
 **Visual regression (Playwright)**
-For each format (STANDARD, SBIN_STANDARD, SBIN_MUMBAI, CNRB, MAHB, PSIB, UBIN) render a fixture audit and snapshot every page. Compare section order and page starts with `REPORT_FORMAT_ANALYSIS.md` §1 and the Page Map preview.
+For the standard defaults and for six fixture templates configured like the bank samples (SBI LHO, SBI Mumbai, Canara, BoM, PSB, UBI), render a fixture audit and snapshot every page. Compare section order and page starts with `REPORT_FORMAT_ANALYSIS.md` §1 and the Page Map preview.
 
 **Manual checklist**
 - HT branch shows HT annexure; LT does not. No ATM → no ATM checklist / ATM load sheet, no blank page.
@@ -614,7 +593,7 @@ For each format (STANDARD, SBIN_STANDARD, SBIN_MUMBAI, CNRB, MAHB, PSIB, UBIN) r
 ## 17. Acceptance criteria
 
 **Data & API**
-- [ ] All tables in §7 created via Prisma migration; seed formats loaded
+- [ ] All tables in §7 created via Prisma migration
 - [ ] Every endpoint in §12 implemented with DTOs, Zod validation, pagination on lists
 - [ ] Super Admin only on all template routes and the sidebar entry; others get 403
 - [ ] 2-layer confirmation on status change (W5)
@@ -624,7 +603,9 @@ For each format (STANDARD, SBIN_STANDARD, SBIN_MUMBAI, CNRB, MAHB, PSIB, UBIN) r
 - [ ] Offices of every level selectable; "Select all" and capsule removal work
 - [ ] Mapping an office covers all branches under it, including ones added later
 - [ ] Most specific office wins (Branch → RBO → AO → LHO → HO)
-- [ ] Same office in two Active templates of one bank is rejected (409)
+- [ ] Dropdown lists unmapped offices first; offices mapped in other Active/Draft templates appear at the bottom, locked, with the owning template and an "Open to remove" link
+- [ ] "Select all" never selects an already-mapped office
+- [ ] Same office in two non-archived templates of one bank is rejected by the API (409); archiving a template frees its offices
 
 **Branding & format**
 - [ ] Bank logo uploaded once in Banks appears in templates, preview and every printed report
@@ -640,7 +621,7 @@ For each format (STANDARD, SBIN_STANDARD, SBIN_MUMBAI, CNRB, MAHB, PSIB, UBIN) r
 - [ ] Electricity bills full page, whole image (W55)
 - [ ] Certified Auditor always last (W60); excluded pages never printed (W52, W53)
 - [ ] Observations table per §11.6 (W54, W58, W59, W61, W63); auto-recs evaluated at print time (W62, W65)
-- [ ] Each of the 7 formats reproduces its sample's order, headings and page starts
+- [ ] A template configured like each bank sample reproduces that sample's order, headings and page starts
 - [ ] Web report view, PDF export and email attachment are identical
 - [ ] File name `BANK_CODE_BRNAME.pdf` (W47)
 - [ ] `npx tsc --noEmit` passes; unit + integration + visual tests green
@@ -651,18 +632,18 @@ For each format (STANDARD, SBIN_STANDARD, SBIN_MUMBAI, CNRB, MAHB, PSIB, UBIN) r
 
 | Phase | Scope | Est. |
 |---|---|---|
-| 1 | Migration, seed formats, bank short name/colour/logo upload, org-units endpoint | 3–4 d |
+| 1 | Migration, bank short name/colour/logo upload, org-units endpoint (with `mappedIn`) | 3–4 d |
 | 2 | Template CRUD + versions + conflicts + resolve + permissions + status safety; wire list/new/edit/view screens | 5–6 d |
 | 3 | Report engine: pipeline, conditions, titles, pagination CSS, images, header/footer, cover, observations table | 6–8 d |
-| 4 | Port each catalogue section renderer; per-format visual tests; email attachment parity; feature flag rollout | 5–7 d |
+| 4 | Port each catalogue section renderer; per-bank fixture visual tests; email attachment parity; feature flag rollout | 5–7 d |
 
-Ship behind `REPORT_TEMPLATE_ENGINE` flag; enable per bank after its format passes visual review.
+Ship behind `REPORT_TEMPLATE_ENGINE` flag; enable per bank after its template passes visual review.
 
 ---
 
 ## 19. Out of scope (follow-ups)
 
-- Editing formats from the UI (formats are seed data for now).
+- Bank-specific starting formats (removed by product decision — every template starts from the standard defaults).
 - Version history diff UI and "restore version".
 - Per-question presentation overrides inside the checklist beyond show/hide/order.
 - Hindi report output (reports are English only).
@@ -672,7 +653,7 @@ Ship behind `REPORT_TEMPLATE_ENGINE` flag; enable per bank after its format pass
 ## 20. References
 
 - `REPORT_FORMAT_ANALYSIS.md` — page-by-page analysis of six bank samples + W47–W73 mapping
-- `app/(main)/report-template/_shared/model.ts`, `formats.ts` — types, catalogue, rules (source of truth)
+- `app/(main)/report-template/_shared/model.ts` — types, catalogue, rules (source of truth)
 - `lib/constants/report.ts` — company info, risk colours, file-name rule
 - `STEP_15_DEVELOPER_BRIEF.md` — recommendations data feeding the observations table
 - Sample PDFs: SBI Mumbai, SBI Other LHO, Canara Itarsi, BoM Indirapuram, PSB Zonal Office, UBI format

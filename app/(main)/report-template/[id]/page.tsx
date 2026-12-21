@@ -9,7 +9,7 @@ import BlockBuilder from "../_shared/BlockBuilder";
 import FormatSettingsForm from "../_shared/FormatSettingsForm";
 import OrgUnitMultiSelect from "../_shared/OrgUnitMultiSelect";
 import { ReportBlock, ReportFormatSettings, SEED_TEMPLATES, STATUS_CFG, TemplateStatus, findScopeConflicts } from "../_shared/model";
-import { blocksForFormat, getFormat, settingsForFormat } from "../_shared/formats";
+import { blocksForFormat, settingsForFormat } from "../_shared/formats";
 import { useTemplateViews } from "../_shared/useTemplates";
 
 type Tab = "scope" | "format" | "blocks";
@@ -48,7 +48,7 @@ export default function EditReportTemplatePage() {
   const handleSave = () => {
     if (!name.trim())  { setTab("scope"); showToast("Template name is required.", false); return; }
     if (!scopeOk)      { setTab("scope"); showToast("Select at least one office.", false); return; }
-    if (status === "Active" && conflicts.length) { setTab("scope"); showToast(`Overlaps with ${conflicts.map(c => c.templateId).join(", ")}.`, false); return; }
+    if (status !== "Archived" && conflicts.length) { setTab("scope"); showToast(`Already mapped in ${conflicts.map(c => c.templateId).join(", ")} — remove the office there first.`, false); return; }
     // PATCH /api/v1/report-templates/:id — bumps version, keeps previous version for reprints
     showToast("Template updated");
     setTimeout(() => router.push(`/report-template/${tpl.id}/view`), 1400);
@@ -84,7 +84,7 @@ export default function EditReportTemplatePage() {
           <div style={{ flex:1, minWidth:0 }}>
             <div style={{ fontSize:14, fontWeight:700, color:"#111827" }}>{name || tpl.name}</div>
             <div style={{ fontSize:12, color:"#9ca3af", display:"flex", gap:8, marginTop:2, flexWrap:"wrap" }}>
-              <span>{bank.name}</span><span>·</span><span style={{ color:"#374151", fontWeight:600 }}>{tpl.circle}</span><span>·</span><span>{tpl.id} · {tpl.version}</span><span>·</span><span>Based on {getFormat(tpl.formatId).name}</span>
+              <span>{bank.name}</span><span>·</span><span style={{ color:"#374151", fontWeight:600 }}>{tpl.circle}</span><span>·</span><span>{tpl.id} · {tpl.version}</span>
             </div>
           </div>
         </div>

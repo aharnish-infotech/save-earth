@@ -374,15 +374,16 @@ export function resolveTemplate(templates: ReportTemplateRecord[], bankIfsc: str
 export interface ScopeConflict { templateId: string; templateName: string; unitCodes: string[] }
 
 /**
- * Active templates of the same bank already mapped to any of `unitCodes`.
- * The same office may belong to only one Active template (parent/child
- * overlap is allowed — the more specific mapping wins).
+ * Other non-archived (Active or Draft) templates of the same bank already
+ * mapped to any of `unitCodes`. An office belongs to one template at a time —
+ * to move it, remove it from the other template first. Archived templates
+ * release their offices. Parent/child overlap is allowed (more specific wins).
  */
 export function findScopeConflicts(
   templates: ReportTemplateRecord[], bankIfsc: string, unitCodes: string[], excludeId?: string,
 ): ScopeConflict[] {
   return templates
-    .filter(t => t.status === "Active" && t.bankIfsc === bankIfsc && t.id !== excludeId)
+    .filter(t => t.status !== "Archived" && t.bankIfsc === bankIfsc && t.id !== excludeId)
     .map(t => ({ templateId: t.id, templateName: t.name, unitCodes: unitCodes.filter(c => t.unitCodes.includes(c)) }))
     .filter(c => c.unitCodes.length > 0);
 }
