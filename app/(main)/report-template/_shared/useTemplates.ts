@@ -3,7 +3,8 @@
 import { useMemo } from "react";
 import { BankMaster, DEFAULT_BANKS, useBankMaster } from "@/lib/data/banks";
 import { unitLabel } from "@/lib/data/org-units";
-import { ReportTemplateRecord, SEED_TEMPLATES, describeScope } from "./model";
+import { ReportTemplateRecord, describeScope } from "./model";
+import { useTemplateRecords } from "./templateStore";
 
 export interface TemplateView extends ReportTemplateRecord {
   bankMaster: BankMaster;
@@ -27,5 +28,6 @@ export function toTemplateView(t: ReportTemplateRecord, banks: BankMaster[]): Te
 /** Report templates joined with the live Bank Master (name, colour, logo). */
 export function useTemplateViews(): TemplateView[] {
   const [banks] = useBankMaster();
-  return useMemo(() => SEED_TEMPLATES.map(t => toTemplateView(t, banks)), [banks]);
+  const records = useTemplateRecords();
+  return useMemo(() => records.map(t => toTemplateView(t, banks)), [records, banks]);
 }

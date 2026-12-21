@@ -10,8 +10,9 @@ import BankPicker from "../_shared/BankPicker";
 import BlockBuilder from "../_shared/BlockBuilder";
 import FormatSettingsForm from "../_shared/FormatSettingsForm";
 import OrgUnitMultiSelect from "../_shared/OrgUnitMultiSelect";
+import { useTemplateRecords } from "../_shared/templateStore";
 import {
-  DEFAULT_BLOCKS, DEFAULT_SETTINGS, ReportBlock, ReportFormatSettings, SEED_TEMPLATES,
+  DEFAULT_BLOCKS, DEFAULT_SETTINGS, ReportBlock, ReportFormatSettings,
   cloneBlocks, cloneSettings, describeScope, findScopeConflicts,
 } from "../_shared/model";
 
@@ -51,7 +52,8 @@ export default function NewReportTemplatePage() {
   const [toast,       setToast]       = useState<{ msg: string; ok: boolean } | null>(null);
 
   const bank      = banks.find(b => b.ifscCode === bankIfsc);
-  const conflicts = bank ? findScopeConflicts(SEED_TEMPLATES, bankIfsc, unitCodes) : [];
+  const templates = useTemplateRecords();
+  const conflicts = bank ? findScopeConflicts(templates, bankIfsc, unitCodes) : [];
   const scopeOk   = unitCodes.length > 0;
   const step1Valid = !!bank && scopeOk && name.trim().length > 0;
   const blockReason = !bank ? "Select a bank" : !scopeOk ? "Select at least one office" : !name.trim() ? "Enter a template name" : null;
@@ -153,7 +155,7 @@ export default function NewReportTemplatePage() {
           {bank && (
             <div style={CARD}>
               <CardTitle title="Mapped Offices" hint={`${getLevelPath(bankIfsc)} — select one or many offices at any level of ${bank.name}`} required/>
-              <OrgUnitMultiSelect bankIfsc={bankIfsc} bankName={bank.name} value={unitCodes} onChange={setUnitCodes} templates={SEED_TEMPLATES}/>
+              <OrgUnitMultiSelect bankIfsc={bankIfsc} bankName={bank.name} value={unitCodes} onChange={setUnitCodes} templates={templates}/>
             </div>
           )}
 

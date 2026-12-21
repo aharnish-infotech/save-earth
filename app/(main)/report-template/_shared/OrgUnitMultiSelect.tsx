@@ -209,7 +209,7 @@ export default function OrgUnitMultiSelect({ bankIfsc, bankName, value, onChange
                         <span style={{ fontSize:13, color:"#9ca3af" }}>— {u.name}</span>
                         <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:8, flexShrink:0 }}>
                           <span style={{ fontSize:11, color:"#6b7280" }}>in <strong style={{ color:"#b45309" }}>{owner.id}</strong> {owner.name}</span>
-                          <Link href={`/report-template/${owner.id}`} target="_blank" rel="noopener noreferrer"
+                          <Link href={`/report-template/${owner.id}/view#mapped-offices`} target="_blank" rel="noopener noreferrer"
                             style={{ fontSize:11, fontWeight:700, color:"#2563eb", textDecoration:"none", border:"1px solid #bfdbfe", background:"#eff6ff", borderRadius:6, padding:"2px 8px", cursor:"pointer" }}>
                             Open to remove
                           </Link>

@@ -7,6 +7,9 @@ import BankLogo from "@/components/banks/BankLogo";
 import { CONDITION_LABELS, PAGE_BREAK_LABELS, STATUS_CFG, TYPE_COLORS as MODEL_TYPE_COLORS, TYPE_LABELS as MODEL_TYPE_LABELS, printedBlockTitles } from "../../_shared/model";
 import { blocksForFormat, settingsForFormat } from "../../_shared/formats";
 import { useTemplateViews } from "../../_shared/useTemplates";
+import MappedOfficesPanel from "../../_shared/MappedOfficesPanel";
+import { useSaveTemplateUnits } from "../../_shared/templateStore";
+import { unitLabel } from "@/lib/data/org-units";
 
 const TYPE_LABELS = MODEL_TYPE_LABELS;
 const TYPE_COLORS = MODEL_TYPE_COLORS;
@@ -20,6 +23,15 @@ export default function ViewReportTemplatePage() {
   const sc  = STATUS_CFG[tpl.status];
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [toast,    setToast]    = useState<string | null>(null);
+  const saveUnits = useSaveTemplateUnits();
+
+  // DELETE /api/v1/report-templates/:id/units/:orgUnitId
+  const removeOffice = (code: string) => {
+    saveUnits(tpl.id, tpl.unitCodes.filter(c => c !== code));
+    setToast(`${unitLabel(tpl.bankIfsc, code)} removed — now free for another template`);
+    setTimeout(() => setToast(null), 2800);
+  };
   const toggle = (bid: string) => setExpanded(p => ({ ...p, [bid]: !p[bid] }));
 
   // GET /api/v1/report-templates/:id will return the saved blocks; until then show the bank preset.
@@ -80,10 +92,10 @@ export default function ViewReportTemplatePage() {
                   </div>
                 </div>
                 <p style={{ fontSize:13, color:"#6b7280", margin:"12px 0", lineHeight:1.6 }}>{tpl.description}</p>
-                <div style={{ display:"flex", alignItems:"center", gap:7 }}>
+                <a href="#mapped-offices" style={{ display:"inline-flex", alignItems:"center", gap:7, textDecoration:"none" }}>
                   <span style={{ width:8, height:8, borderRadius:"50%", background:tpl.bankColor, display:"inline-block", flexShrink:0 }}/>
-                  <span style={{ fontSize:12, fontWeight:600, color:"#374151" }}>{tpl.circle}</span>
-                </div>
+                  <span style={{ fontSize:12, fontWeight:600, color:"#374151" }}>{tpl.unitCodes.length} mapped {tpl.unitCodes.length === 1 ? "office" : "offices"} · {tpl.circle}</span>
+                </a>
               </div>
             </div>
 
@@ -115,6 +127,9 @@ export default function ViewReportTemplatePage() {
             </div>
           </div>
         </div>
+
+        {/* ── Mapped offices — capsules with × to remove a mapping ── */}
+        <MappedOfficesPanel templateId={tpl.id} bankIfsc={tpl.bankIfsc} unitCodes={tpl.unitCodes} onRemove={removeOffice}/>
 
         {/* ── Report page order preview strip ── */}
         <div style={{ background:"#fff", borderRadius:10, border:"1px solid #e5e7eb", padding:"12px 18px", marginBottom:20, display:"flex", alignItems:"center", gap:10, flexWrap:"wrap" as const }}>
@@ -204,6 +219,11 @@ export default function ViewReportTemplatePage() {
           </div>
         </div>
       </div>
+      {toast && (
+        <div role="status" style={{ position:"fixed", bottom:24, right:24, background:"#111827", color:"#fff", borderRadius:10, padding:"12px 18px", fontSize:13, fontWeight:600, display:"flex", alignItems:"center", gap:8, boxShadow:"0 4px 20px rgba(0,0,0,0.25)", zIndex:9999 }}>
+          <i className="ri-checkbox-circle-line" style={{ color:"#4ade80", fontSize:15 }}/>{toast}
+        </div>
+      )}
     </div>
   );
 }

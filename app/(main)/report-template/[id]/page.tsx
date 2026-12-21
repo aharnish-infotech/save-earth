@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import BankLogo from "@/components/banks/BankLogo";
@@ -8,7 +8,8 @@ import { getLevelPath } from "@/lib/data/org-units";
 import BlockBuilder from "../_shared/BlockBuilder";
 import FormatSettingsForm from "../_shared/FormatSettingsForm";
 import OrgUnitMultiSelect from "../_shared/OrgUnitMultiSelect";
-import { ReportBlock, ReportFormatSettings, SEED_TEMPLATES, STATUS_CFG, TemplateStatus, findScopeConflicts } from "../_shared/model";
+import { useSaveTemplateUnits, useTemplateRecords } from "../_shared/templateStore";
+import { ReportBlock, ReportFormatSettings, STATUS_CFG, TemplateStatus, findScopeConflicts } from "../_shared/model";
 import { blocksForFormat, settingsForFormat } from "../_shared/formats";
 import { useTemplateViews } from "../_shared/useTemplates";
 
@@ -39,7 +40,12 @@ export default function EditReportTemplatePage() {
   const [blocks,      setBlocks]      = useState<ReportBlock[]>(() => blocksForFormat(tpl.formatId));
   const [toast,       setToast]       = useState<{ msg: string; ok: boolean } | null>(null);
 
-  const conflicts = findScopeConflicts(SEED_TEMPLATES, tpl.bankIfsc, unitCodes, tpl.id);
+  const templates      = useTemplateRecords();
+  const saveUnits      = useSaveTemplateUnits();
+  const savedUnitsKey  = tpl.unitCodes.join("|");
+  // Pick up mappings saved elsewhere (e.g. an office removed on the View page)
+  useEffect(() => { setUnitCodes(savedUnitsKey ? savedUnitsKey.split("|") : []); }, [savedUnitsKey]);
+  const conflicts = findScopeConflicts(templates, tpl.bankIfsc, unitCodes, tpl.id);
   const scopeOk   = unitCodes.length > 0;
   const sc        = STATUS_CFG[status];
 
@@ -49,6 +55,7 @@ export default function EditReportTemplatePage() {
     if (!name.trim())  { setTab("scope"); showToast("Template name is required.", false); return; }
     if (!scopeOk)      { setTab("scope"); showToast("Select at least one office.", false); return; }
     if (status !== "Archived" && conflicts.length) { setTab("scope"); showToast(`Already mapped in ${conflicts.map(c => c.templateId).join(", ")} — remove the office there first.`, false); return; }
+    saveUnits(tpl.id, unitCodes);
     // PATCH /api/v1/report-templates/:id — bumps version, keeps previous version for reprints
     showToast("Template updated");
     setTimeout(() => router.push(`/report-template/${tpl.id}/view`), 1400);
@@ -110,7 +117,7 @@ export default function EditReportTemplatePage() {
             <div style={{ background:"#fff", borderRadius:14, border:"1px solid #e5e7eb", padding:"22px 26px", marginBottom:18 }}>
               <div style={{ fontSize:15, fontWeight:800, color:"#111827", marginBottom:3 }}>Mapped Offices <span style={{ color:"#dc2626" }}>*</span></div>
               <div style={{ fontSize:12, color:"#9ca3af", marginBottom:16 }}>{getLevelPath(tpl.bankIfsc)} — offices of {bank.name} that use this template</div>
-              <OrgUnitMultiSelect bankIfsc={tpl.bankIfsc} bankName={bank.name} value={unitCodes} onChange={setUnitCodes} templates={SEED_TEMPLATES} excludeTemplateId={tpl.id}/>
+              <OrgUnitMultiSelect bankIfsc={tpl.bankIfsc} bankName={bank.name} value={unitCodes} onChange={setUnitCodes} templates={templates} excludeTemplateId={tpl.id}/>
             </div>
             <div style={{ background:"#fff", borderRadius:14, border:"1px solid #e5e7eb", padding:"22px 26px" }}>
               <label htmlFor="tpl-name" style={LBL}>Report Template Name <span style={{ color:"#dc2626" }}>*</span></label>

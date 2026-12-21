@@ -121,6 +121,14 @@ Audit ──► Generated Report ──► report_template_version_id  (frozen f
 ### 6.2 Edit template (`/report-template/[id]`)
 Tabs: Offices & Details · Branding & Format · Report Blocks. **Update** → `PATCH`. If settings or blocks changed → **new version** (`v2.1 → v2.2`); old version stays for reprints.
 
+### 6.2a View template — Mapped Offices panel (`/report-template/[id]/view#mapped-offices`)
+- Header shows the **count** of mapped offices ("3 mapped offices · LHO Ahmedabad, LHO Bhopal +1 more"), linking to the panel.
+- Panel lists every mapped office as a level-coloured capsule (`LHO-AHM — Ahmedabad ×`) plus an **Add offices** link to the edit page.
+- **× removes the mapping** after a confirm dialog: *"Remove LHO Ahmedabad? Branches under this office (N) will stop using this template and fall back to a template mapped to a higher office, if any. The office becomes available for another template."* → `DELETE /api/v1/report-templates/:id/units/:orgUnitId`.
+- The last remaining office cannot be removed (× disabled, tooltip "A template needs at least one office — archive the template instead"); API returns `422` for it.
+- The "Open to remove" link in the New/Edit dropdown opens this panel in a new tab. After removal the office immediately shows as available in the dropdown.
+- Removal does **not** create a template version (mappings are not part of the layout snapshot) but is written to the audit log.
+
 ### 6.3 Generate report
 Coordinator opens Print / View Report for an audit → server resolves the template for the audit's branch (§9.1) → loads its current version → renders → page `<title>` / download file name = `BANK_CODE_BRNAME.pdf` (W47) → stores `report_template_version_id` on the generated report.
 
@@ -488,6 +496,8 @@ Render per `answerStyle` (`YES / NO`, `Yes / No`, `Complied / Not Complied`), re
 | `POST` | `/api/v1/report-templates` | SA | §8.3; `201` with `displayId`, `version: "v1.0"` |
 | `PATCH` | `/api/v1/report-templates/:id` | SA | any subset; new version if settings/blocks change |
 | `PATCH` | `/api/v1/report-templates/:id/status` | SA | `{ status, confirmText: "INACTIVE" }` — required when leaving Active (W5) |
+| `PUT` | `/api/v1/report-templates/:id/units` | SA | replace mapped offices `{ unitIds, workOrders }`; 409 if any is mapped elsewhere |
+| `DELETE` | `/api/v1/report-templates/:id/units/:orgUnitId` | SA | remove one mapping (View page ×); 422 if it is the last office |
 | `POST` | `/api/v1/report-templates/:id/duplicate` | SA | copy as Draft "Copy of …", no units |
 | `DELETE` | `/api/v1/report-templates/:id` | SA | soft delete; only Draft/Archived and never used |
 | `GET` | `/api/v1/report-templates/:id/versions` | SA | history |
@@ -540,7 +550,8 @@ lib/constants/report.ts             // COMPANY_INFO, RISK_COLOURS, generateRepor
 | `_shared/useTemplates.ts` | `useQuery(['report-templates', filters])` instead of `SEED_TEMPLATES` |
 | `new/page.tsx` | initial state = `DEFAULT_SETTINGS` + `DEFAULT_BLOCKS`; save → `useMutation(POST)`; show 409 conflicts / 422 field errors |
 | `[id]/page.tsx` | load detail; save → `PATCH`; status buttons → 2-layer dialog + `PATCH …/status` |
-| `[id]/view/page.tsx` | load detail + versions |
+| `[id]/view/page.tsx` | load detail + versions; Mapped Offices × → `DELETE …/units/:orgUnitId`, then invalidate the template list and org-units queries |
+| `_shared/templateStore.ts` | localStorage stand-in for mappings — delete once the API is wired |
 | `_shared/OrgUnitMultiSelect.tsx` | options from `GET /banks/:id/org-units` — split by `mappedIn` into available (top) and locked (bottom, "Open to remove") |
 | `lib/data/banks.ts` | `useBankMaster` → `GET /banks`; logo upload → `POST /banks/:id/logo` |
 | `lib/data/org-units.ts` | delete seed after API wired |
@@ -605,6 +616,8 @@ For the standard defaults and for six fixture templates configured like the bank
 - [ ] Most specific office wins (Branch → RBO → AO → LHO → HO)
 - [ ] Dropdown lists unmapped offices first; offices mapped in other Active/Draft templates appear at the bottom, locked, with the owning template and an "Open to remove" link
 - [ ] "Select all" never selects an already-mapped office
+- [ ] View page shows the mapped-office count and each office as a capsule with ×; × asks for confirmation and removes the mapping; the last office cannot be removed
+- [ ] A removed office immediately appears as available in the New/Edit dropdown
 - [ ] Same office in two non-archived templates of one bank is rejected by the API (409); archiving a template frees its offices
 
 **Branding & format**
