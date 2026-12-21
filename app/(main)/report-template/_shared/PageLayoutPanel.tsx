@@ -137,6 +137,10 @@ export default function PageLayoutPanel({ block, onChange }: Props) {
               <input type="checkbox" checked={p.showCaption} onChange={e => set("showCaption", e.target.checked)}/>
               Print caption under each image
             </label>
+            <label style={{ display:"flex", alignItems:"center", gap:6, marginTop:6, fontSize:12, color:"#374151", cursor:"pointer" }}>
+              <input type="checkbox" checked={p.naWhenMissing} onChange={e => set("naWhenMissing", e.target.checked)}/>
+              Print “NA” in empty photo slots
+            </label>
           </div>
         </div>
       )}

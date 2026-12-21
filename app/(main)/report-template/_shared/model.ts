@@ -78,6 +78,7 @@ export interface BlockPageLayout {
   imageFit:      ImageFit;        // FIT = whole image visible (documents), FILL = crop to fill (photos)
   showCaption:   boolean;         // print the image title/caption under each image
   keepTogether:  boolean;         // never split this section across two pages (short tables)
+  naWhenMissing: boolean;         // image blocks: print "NA" in a slot whose photo was not captured (W57)
 }
 
 export interface ReportBlock {
@@ -85,6 +86,7 @@ export interface ReportBlock {
   title: string;            // system title
   customTitle?: string;     // bank-specific heading override
   isAnnexure?: boolean;     // gets an "Annexure I / A / 1" prefix per numbering setting
+  pinned?: "LAST";          // always printed as the final section (Certified Auditor, W60)
   subtitle: string; icon: string; color: string; bg: string;
   type: BlockType;
   condition: BlockCondition;
@@ -167,8 +169,8 @@ export const STATUS_CFG: Record<TemplateStatus, { color: string; bg: string; bor
 
 // ── Defaults ──────────────────────────────────────────────────────────────────
 export const DEFAULT_PARAMETER_RANGES: ParameterRange[] = [
-  { key: "v_pp",     label: "Voltage — Phase to Phase",    unit: "V",  min: "380",  max: "420"  },
-  { key: "v_pn",     label: "Voltage — Phase to Neutral",  unit: "V",  min: "210",  max: "240"  },
+  { key: "v_pp",     label: "Voltage — Phase to Phase",    unit: "V",  min: "360",  max: "480"  },   // W50
+  { key: "v_pn",     label: "Voltage — Phase to Neutral",  unit: "V",  min: "200",  max: "260"  },   // W50
   { key: "v_ne",     label: "Neutral to Earth (N-E)",      unit: "V",  min: "0",    max: "3"    },
   { key: "ups_o_pn", label: "UPS Output — Phase to Neutral", unit: "V", min: "210", max: "230"  },
   { key: "freq",     label: "Frequency",                   unit: "Hz", min: "49.5", max: "50.5" },
@@ -192,20 +194,21 @@ const items = (prefix: string, labels: string[]): BlockItem[] =>
   labels.map((label, i) => ({ id: `${prefix}${i + 1}`, label, visible: true }));
 
 export const DEFAULT_PAGE_LAYOUT: BlockPageLayout = {
-  pageBreak: "FLOW", orientation: "PORTRAIT", imagesPerPage: 4, imageFit: "FILL", showCaption: true, keepTogether: false,
+  pageBreak: "FLOW", orientation: "PORTRAIT", imagesPerPage: 4, imageFit: "FILL", showCaption: true, keepTogether: false, naWhenMissing: false,
 };
 
-// Page behaviour observed across the six bank sample reports
-// (see REPORT_FORMAT_ANALYSIS.md). Full page = always alone on its page(s).
+// Page behaviour — from the six bank samples, overridden by client feedback
+// (Web App Issues W51, W55, W66): sections FLOW by default with no forced
+// breaks; only the cover, declaration, bills, layout and SLD take full pages,
+// and the load sheet(s) and the observations table each start a fresh page.
 const PAGE_DEFAULTS: Record<string, Partial<BlockPageLayout>> = {
   cover:           { pageBreak: "FULL_PAGE" },
   attendance:      { pageBreak: "FULL_PAGE" },
   riskSummary:     { pageBreak: "FULL_PAGE" },
-  overview:        { pageBreak: "NEW_PAGE", keepTogether: true },
+  overview:        { keepTogether: true },
   supply:          { keepTogether: true },
   loadAnalysis:    { keepTogether: true },
-  annexure1:       { pageBreak: "NEW_PAGE", keepTogether: true },
-  htAnnexure:      { pageBreak: "NEW_PAGE" },
+  annexure1:       { keepTogether: true },
   ups:             { keepTogether: true },
   meter:           { keepTogether: true },
   earthing:        { keepTogether: true },
@@ -214,18 +217,28 @@ const PAGE_DEFAULTS: Record<string, Partial<BlockPageLayout>> = {
   lux:             { keepTogether: true },
   riskScore:       { keepTogether: true },
   powerQuality:    { keepTogether: true },
-  loadsheet:       { pageBreak: "NEW_PAGE" },
-  assetRegister:   { pageBreak: "NEW_PAGE" },
-  photos:          { pageBreak: "NEW_PAGE", imagesPerPage: 2, imageFit: "FILL" },
-  samplepics:      { pageBreak: "NEW_PAGE", imagesPerPage: 4, imageFit: "FILL" },
-  thermo:          { pageBreak: "NEW_PAGE", imagesPerPage: 1, imageFit: "FIT" },
-  recommendations: { pageBreak: "NEW_PAGE" },
+  loadsheet:       { pageBreak: "NEW_PAGE" },                                           // W66
+  atmLoadsheet:    { pageBreak: "NEW_PAGE" },                                           // W66
+  recommendations: { pageBreak: "NEW_PAGE" },                                           // W66
+  photos:          { imagesPerPage: 2, imageFit: "FILL" },
+  samplepics:      { imagesPerPage: 4, imageFit: "FILL", naWhenMissing: true },         // W57
+  thermo:          { imagesPerPage: 1, imageFit: "FIT" },
   suggestions:     { pageBreak: "FULL_PAGE" },
-  ebill:           { pageBreak: "FULL_PAGE", imagesPerPage: 1, imageFit: "FIT", showCaption: false },
+  ebill:           { pageBreak: "FULL_PAGE", imagesPerPage: 1, imageFit: "FIT", showCaption: false },   // W55
   layout:          { pageBreak: "FULL_PAGE", imagesPerPage: 1, imageFit: "FIT", showCaption: false },
   sld:             { pageBreak: "FULL_PAGE", orientation: "LANDSCAPE", imagesPerPage: 1, imageFit: "FIT", showCaption: false },
   certificate:     { keepTogether: true },
 };
+
+/**
+ * Pages that must never appear in a generated report, whatever the template
+ * says. Shown read-only in the block builder so nobody re-adds them.
+ */
+export const EXCLUDED_FROM_PDF: { name: string; reason: string }[] = [
+  { name: "Handwritten Remarks photo (Step 14)",      reason: "Internal reference for the coordinator in Step 15 only (W53)" },
+  { name: "Captured Equipment & Maintenance Details", reason: "Removed from the report (W52)" },
+  { name: "RCCB I/P O/P Ratings",                      reason: "Removed from the report (W52)" },
+];
 
 type BlockSeed = Omit<ReportBlock, "expanded" | "condition" | "page"> & { condition?: BlockCondition };
 const block = (b: BlockSeed): ReportBlock => ({
@@ -243,7 +256,7 @@ export const DEFAULT_BLOCKS: ReportBlock[] = [
   block({ id: "cover", title: "Cover Page", subtitle: "Bank logo, branch identity, year, controlling offices, auditor branding", icon: "ri-file-shield-2-line", color: "#2563eb", bg: "#eff6ff", type: "fixed", visible: true,
     items: items("c", ["Bank Logo", "Branch Name", "Branch Code", "Branch Address", "Report Year", "Risk Level", "Controlling Offices (Region / Circle)", "Audit Date", "Auditor Company Logo & Address"]) }),
   block({ id: "attendance", title: "Branch Declaration / Attendance Sheet", subtitle: "Work-order reference letter with auditor & competent officer signatures and branch seal", icon: "ri-contacts-book-2-line", color: "#4f46e5", bg: "#eef2ff", type: "fixed", visible: true,
-    items: items("at", ["Work Order Reference & Date", "Auditor Name & Signature", "Competent Officer Name & Signature", "Branch Manager Name & PF No.", "Date of Visit", "Branch Seal"]) }),
+    items: items("at", ["Work Order Reference & Date", "Auditor Name", "Competent Officer Name & Signature", "Branch Manager Name & PF No.", "Date of Visit", "Branch Seal", "Save Earth Seal & Signature (single combined image)"]) }),
   block({ id: "riskSummary", title: "Branch Risk Summary Sheet", subtitle: "One-page snapshot: risk category, UPS, wiring age, lights, AC, DG, earthing, load, PF, irregularities", icon: "ri-dashboard-line", color: "#b91c1c", bg: "#fef2f2", type: "fixed", visible: false,
     items: items("rk", ["Risk Category of Branch", "UPS Capacity / Make / Year", "Electrical Installation / Wiring Year", "Lights (LED / CFL)", "AC Installed (VRF / Ductable / Cassette / Split)", "DG Set Capacity / Make / Year", "Earthing (Body GI / UPS Copper) Ω", "Electrical Load & Power Factor", "Type of Consumer (HT / LT, Category)", "Irregularity Photos", "Electricity Bills (3 Months) Attached", "Load Calculation Sheet Attached"]) }),
 
@@ -292,18 +305,20 @@ export const DEFAULT_BLOCKS: ReportBlock[] = [
     items: items("rs", ["Incoming Main Technical Score Chart", "Risk Rating Format", "Overall Risk Level"]) }),
   block({ id: "loadsheet", title: "Branch Load Sheet", subtitle: "Equipment-wise connected load: lighting, fans, UPS/IT, AC (tonnage), power", icon: "ri-table-2", color: "#0f766e", bg: "#f0fdfa", type: "table", visible: true,
     items: items("ls", ["Lighting Load", "Fan Load", "UPS / Computer Load", "Air Conditioning Load (with Tonnage)", "Power Load", "Total Connected Load (W / KW)"]) }),
+  block({ id: "atmLoadsheet", title: "ATM Load Sheet", condition: "HAS_ATM", subtitle: "Onsite ATM connected load — starts on its own page", icon: "ri-table-line", color: "#0e7490", bg: "#ecfeff", type: "table", visible: true,
+    items: items("al", ["ATM / CDM / Passbook Machine", "AC Load", "Lighting & Signage", "UPS Load", "Total ATM Load"]) }),
 
   // ── Evidence ──
-  block({ id: "photos", title: "Photographic Overview of Observations", subtitle: "Observations by LOW / MEDIUM / HIGH risk with photo evidence and proposed rectification", icon: "ri-camera-lens-line", color: "#be123c", bg: "#fff1f2", type: "images", visible: true,
-    items: items("po", ["LOW RISK — Observations & Photographs", "MEDIUM RISK — Observations & Photographs", "HIGH RISK — Observations & Photographs", "Auditor & Branch Signatures"]) }),
-  block({ id: "samplepics", title: "Photographs of Main Panels, UPS Room & Wiring", subtitle: "Location-wise site photographs captured during the visit", icon: "ri-image-2-line", color: "#475569", bg: "#f8fafc", type: "images", visible: true,
-    items: items("si", ["Branch Front", "Main Panel", "UPS Room", "UPS Earthing", "Wiring Condition", "Fire Extinguishers", "Onsite ATM Back-Room"]) }),
+  block({ id: "photos", title: "Irregularity Photographs", subtitle: "Photos of irregularities found — never inside the observations table (W59)", icon: "ri-camera-lens-line", color: "#be123c", bg: "#fff1f2", type: "images", visible: false,
+    items: items("po", ["Irregularity Photo", "Location / Caption"]) }),
+  block({ id: "samplepics", title: "Other Sample Images", subtitle: "Fixed photo slots from the visit — a missing photo prints “NA” (W57)", icon: "ri-image-2-line", color: "#475569", bg: "#f8fafc", type: "images", visible: true,
+    items: items("si", ["Branch Front Photo", "UPS Room Photo", "UPS Earthing Photo", "UPS MCB Photo", "UPS Room Exhaust Fan Photo", "Main Panel Photo", "Fire Extinguishers Photo", "Onsite ATM Back-Room Photo"]) }),
   block({ id: "thermo", title: "Thermography Report", condition: "HAS_THERMO", subtitle: "Thermal images (Step 15) — one per page with location, temperature and remarks", icon: "ri-temp-hot-line", color: "#ea580c", bg: "#fff7ed", type: "images", visible: true,
     items: items("th", ["Thermal Image", "Location / Title", "Max Temperature & Remarks"]) }),
 
   // ── Findings ──
-  block({ id: "recommendations", title: "Summary of Observations & Recommendations", condition: "HAS_RECOMMENDATIONS", subtitle: "Step 15 output — auto, question-based & manual, with risk and estimated cost", icon: "ri-lightbulb-flash-line", color: "#7c3aed", bg: "#f5f3ff", type: "table", visible: true,
-    items: items("rc", ["Serial No.", "Observation / Recommendation", "Risk Level", "Estimated Cost", "Priority"]) }),
+  block({ id: "recommendations", title: "Overview of Audit Observations and Proposed Rectification Works", subtitle: "Step 15 recommendations grouped LOW / MEDIUM / HIGH — recommendation text in black, tentative cost, no photos (W54, W59, W61, W63)", icon: "ri-lightbulb-flash-line", color: "#7c3aed", bg: "#f5f3ff", type: "table", visible: true,
+    items: items("rc", ["Branch Status — LOW / MEDIUM / HIGH RISK (label coloured black / orange / red)", "Observations & Proposed Rectification Work (recommendation text, not question text)", "Tentative Cost", "Auto-recommendations evaluated at print time (W65)", "“NA” for a risk level with no recommendations"]) }),
   block({ id: "suggestions", title: "General Suggestions", subtitle: "Standard routine-working suggestions printed for every branch", icon: "ri-chat-check-line", color: "#16a34a", bg: "#f0fdf4", type: "fixed", visible: false,
     items: items("gs", ["Standard Suggestions Text"]) }),
 
@@ -314,8 +329,8 @@ export const DEFAULT_BLOCKS: ReportBlock[] = [
     items: items("bl", ["Hand-drawn Layout Image"]) }),
   block({ id: "sld", title: "Single Line Diagram", subtitle: "SLD of electrical distribution with component legend & ratings", icon: "ri-node-tree", color: "#334155", bg: "#f1f5f9", type: "images", visible: true,
     items: items("sld", ["SLD Drawing", "Component Legend & Ratings"]) }),
-  block({ id: "certificate", title: "Auditor Certificate & Signatures", subtitle: "Certification text, branch head & auditor signatures, licence numbers", icon: "ri-quill-pen-line", color: "#1f2937", bg: "#f3f4f6", type: "fixed", visible: true,
-    items: items("cf", ["Certification Statement", "Branch Head Signature & Seal", "Electrical Auditor Signature", "Auditor Credentials (BEE / Supervisor Licence)"]) }),
+  block({ id: "certificate", title: "Certified Auditor", pinned: "LAST", subtitle: "Always the last section of the report — branch, date of audit, seal & signature (W60)", icon: "ri-quill-pen-line", color: "#1f2937", bg: "#f3f4f6", type: "fixed", visible: true,
+    items: items("cf", ["Branch Name & Code", "Date of Audit", "Save Earth Seal & Signature (single combined image)", "“Certified Auditor” label", "Auditor Credentials (BEE / Supervisor Licence)"]) }),
 ];
 
 export const cloneBlocks = (blocks: ReportBlock[]): ReportBlock[] =>
@@ -445,4 +460,9 @@ export function planPages(blocks: ReportBlock[]): PlannedPage[] {
     open = pageBreak === "FULL_PAGE" ? null : page;
   }
   return pages;
+}
+
+/** Keeps pinned sections (Certified Auditor) at the end after any reorder. */
+export function enforcePinned(blocks: ReportBlock[]): ReportBlock[] {
+  return [...blocks.filter(b => b.pinned !== "LAST"), ...blocks.filter(b => b.pinned === "LAST")];
 }

@@ -1,6 +1,7 @@
 "use client";
 import React, { useEffect } from "react";
 import { useBankMaster } from "@/lib/data/banks";
+import { COMPANY_INFO, RISK_COLOURS, RISK_ROW_LABELS, RiskLevel, generateReportFileName } from "@/lib/constants/report";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface CheckRow { type: "row"; sr: string; item: string; result: string; remark: string }
@@ -28,7 +29,7 @@ interface AuditReport {
   dgSet: { sr: string; desc: string; obs: string; rec: string; risk: string }[];
   loadSheet: LoadCat[];
   loadTotals: { totalLoad: string; totalTonnage: string };
-  riskObservations: { level: "LOW" | "MEDIUM" | "HIGH"; label: string; items: string[] }[];
+  riskObservations: { level: RiskLevel; items: { text: string; cost: string }[] }[];
   observations: { sr: string; area: string; obs: string; rec: string; cost: string; priority: string }[];
 }
 
@@ -116,12 +117,12 @@ const SAMPLE: AuditReport = {
     ["Average Bill per Month", "Rs. 18,000–25,000"],
   ],
   electricalParams: [
-    { param: "VOLTAGE READING", testPoint: "R-Y", reading: "398 V", range: "380–420 V", remarks: "—" },
-    { param: "", testPoint: "Y-B", reading: "400 V", range: "380–420 V", remarks: "—" },
-    { param: "", testPoint: "B-R", reading: "401 V", range: "380–420 V", remarks: "—" },
-    { param: "", testPoint: "R-N", reading: "230 V", range: "210–240 V", remarks: "—" },
-    { param: "", testPoint: "Y-N", reading: "229 V", range: "210–240 V", remarks: "—" },
-    { param: "", testPoint: "B-N", reading: "231 V", range: "210–240 V", remarks: "—" },
+    { param: "VOLTAGE READING", testPoint: "R-Y", reading: "398 V", range: "360–480 V", remarks: "—" },
+    { param: "", testPoint: "Y-B", reading: "400 V", range: "360–480 V", remarks: "—" },
+    { param: "", testPoint: "B-R", reading: "401 V", range: "360–480 V", remarks: "—" },
+    { param: "", testPoint: "R-N", reading: "230 V", range: "200–260 V", remarks: "—" },
+    { param: "", testPoint: "Y-N", reading: "229 V", range: "200–260 V", remarks: "—" },
+    { param: "", testPoint: "B-N", reading: "231 V", range: "200–260 V", remarks: "—" },
     { param: "CURRENT READING", testPoint: "R PHASE", reading: "18 A", range: "—", remarks: "LOAD BALANCING REQUIRED" },
     { param: "", testPoint: "Y PHASE", reading: "5 A", range: "—", remarks: "LOAD BALANCING REQUIRED" },
     { param: "", testPoint: "B PHASE", reading: "16 A", range: "—", remarks: "" },
@@ -169,17 +170,17 @@ const SAMPLE: AuditReport = {
   ],
   loadTotals: { totalLoad: "12,386 W (12.4 KW)", totalTonnage: "6 TR" },
   riskObservations: [
-    { level: "LOW", label: "All the Electrical installations are under safety limits", items: [
-      "Contact numbers of persons, electricians, power distribution company, Generator service provider, vendor, UPS vendors, ACs etc. needs to be displayed in UPS/control room.",
-      "SLD of the electrical distribution in the branch be displayed in UPS/control room.",
+    { level: "LOW", items: [
+      { text: "Contact numbers of persons, electricians, power distribution company, Generator service provider, vendor, UPS vendors, ACs etc. needs to be displayed in UPS/control room.", cost: "NA" },
+      { text: "SLD of the electrical distribution in the branch be displayed in UPS/control room.", cost: "NA" },
     ]},
-    { level: "MEDIUM", label: "Requires improvement on Electrical safety aspects", items: [
-      "Load distribution is observed unequal over three phases (R=18A, Y=5A, B=16A). Load balancing is recommended by redistribution of connected load equally over all three phases to avoid overloading/overheating of single phase.",
-      "Wire joints with taping were observed at Panel & AC Connection, which may lead to loose connections, overheating, and potential fire hazards. It is recommended to eliminate taped joints and provide proper terminal connections using approved connectors.",
-      "Earth pit no. 2 resistance (2.1 Ω) is slightly above the acceptable limit of 2.0 Ω. GEM compound to be added to improve earthing resistance.",
-      "Power factor (0.85) is below recommended value of 0.90. Power factor correction capacitor bank of 5 KVAR to be installed at main panel.",
+    { level: "MEDIUM", items: [
+      { text: "Load distribution is observed unequal over three phases (R=18A, Y=5A, B=16A). Load balancing is recommended by redistribution of connected load equally over all three phases to avoid overloading/overheating of single phase.", cost: "UPTO 10K" },
+      { text: "Wire joints with taping were observed at Panel & AC Connection, which may lead to loose connections, overheating, and potential fire hazards. It is recommended to eliminate taped joints and provide proper terminal connections using approved connectors.", cost: "AS PER MATERIAL" },
+      { text: "Earth pit no. 2 resistance (2.1 Ω) is slightly above the acceptable limit of 2.0 Ω. GEM compound to be added to improve earthing resistance.", cost: "UPTO 5K" },
+      { text: "Power factor (0.85) is below recommended value of 0.90. Power factor correction capacitor bank of 5 KVAR to be installed at main panel.", cost: "AS PER VENDOR" },
     ]},
-    { level: "HIGH", label: "Immediate action to be taken on Electrical installations", items: [] },
+    { level: "HIGH", items: [] },
   ],
   observations: [
     { sr: "1", area: "Main Panel", obs: "Load distribution unequal over three phases (R=18A, Y=5A, B=16A)", rec: "Redistribute connected load equally across all three phases", cost: "Rs. 1,500", priority: "HIGH" },
@@ -289,7 +290,7 @@ const CSS = `
   .cover-rbo{font-size:11pt;font-weight:700;color:#000;line-height:2.4;text-align:center}
   .cover-right{width:50%;padding:20mm 12mm 10mm 16mm;display:flex;flex-direction:column;justify-content:space-between}
   .cover-field{font-size:12pt;font-weight:700;color:#1a237e;margin-bottom:6mm;line-height:1.5}
-  .cover-address{font-size:12pt;font-weight:700;color:#1a237e;line-height:1.6;margin-bottom:0}
+  .cover-address{font-size:12pt;font-weight:700;color:#1a237e;line-height:1.6;margin-bottom:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word}
   .cover-auditor{margin-top:auto;padding-top:6mm}
   .cover-audited-by{font-style:italic;font-size:10pt;color:#2e7d32;margin-bottom:2mm}
   .cover-co-name{font-size:11pt;font-weight:700;font-style:italic;color:#2e7d32;line-height:1.4;margin-bottom:3mm}
@@ -348,11 +349,11 @@ const CSS = `
   .obs-table th{border:1px solid #000;padding:1.8mm 2mm;background:#d9d9d9;font-weight:bold;text-align:center}
   .obs-table td{border:1px solid #000;padding:2mm;vertical-align:top}
   .obs-table .status-cell{width:26%;vertical-align:middle;text-align:center}
-  .obs-table .obs-cell{width:44%}
-  .obs-table .photo-cell{width:30%;text-align:center;vertical-align:middle}
+  .obs-table .obs-cell{width:56%}
+  .obs-table .cost-cell{width:18%;font-size:8pt;vertical-align:top}
 
   /* Risk boxes */
-  .risk-box{border:1.5px solid #000;padding:2mm 3mm;margin-bottom:2mm;font-size:12pt;font-weight:bold}
+  .risk-box{padding:1mm 0;margin-bottom:1mm;font-size:12pt;font-weight:bold}
   .risk-box.low{background:#c6efce}
   .risk-box.medium{background:#ffeb9c}
   .risk-box.high{background:#ffc7ce}
@@ -406,8 +407,9 @@ export default function AuditReportPage({ params }: { params: Promise<{ id: stri
     ?? { name: d.bank, shortName: d.bank, brandColor: "#1a237e", logoUrl: null };
 
   useEffect(() => {
-    document.title = `Electrical Audit Report – ${d.branchName} ${d.branchCode}`;
-  }, [d.branchName, d.branchCode]);
+    // Browser "Save as PDF" uses the page title as the file name (W47)
+    document.title = generateReportFileName({ bankShortName: bank.shortName, ifsc: d.ifsc, branchName: d.branchName });
+  }, [bank.shortName, d.ifsc, d.branchName]);
 
   return (
     <>
@@ -455,26 +457,21 @@ export default function AuditReportPage({ params }: { params: Promise<{ id: stri
                 <div className="cover-field"><strong>BRANCH: -</strong> {d.branchName}</div>
                 <div className="cover-field"><strong>BRANCH CODE:-</strong> {d.branchCode}</div>
                 <div className="cover-address">
-                  <strong>ADDRESS: -</strong> OPP,<br />
-                  KOCHRAB, ASHRAM,<br />
-                  NR. BONY TRAVELS,<br />
-                  PALDI AHMEDABAD,<br />
-                  GUJRAT PINCODE - 380006
+                  <strong>ADDRESS: -</strong> {d.address}
                 </div>
               </div>
 
+              {/* W64: audited-by block anchored to the bottom; Save Earth logo 40% larger */}
               <div className="cover-auditor">
-                <div className="cover-audited-by">Audited by:</div>
-                <div className="cover-co-name">SAVE EARTH ENERGY PRIVATE<br />LIMITED</div>
-                <div className="cover-co-sub">
-                  BEE CERTIFIED ENERGY AUDITOR,<br />
-                  CONSULTANT FOR NRE, ELECTRICAL PROJECTS
-                </div>
+                <div className="cover-audited-by">Audited on {d.auditDate} by:</div>
+                <div style={{ width: "28mm", height: "28mm", marginBottom: "2mm" }}><SaveEarthLogo /></div>
+                <div className="cover-co-name">{COMPANY_INFO.name}</div>
+                <div className="cover-co-sub">{COMPANY_INFO.tagline}</div>
                 <hr className="cover-dashes" />
                 <div className="cover-co-addr">
-                  B-66 Kasturba Nagar, Bhopal - 462023<br />
-                  PH: 0755-4206768,9644174447<br />
-                  E: savearthenergy@gmail.com
+                  {COMPANY_INFO.address}<br />
+                  PH: {COMPANY_INFO.phone}<br />
+                  E: {COMPANY_INFO.email}
                 </div>
               </div>
             </div>
@@ -683,70 +680,52 @@ export default function AuditReportPage({ params }: { params: Promise<{ id: stri
       {/* ══ PAGE 7 — OVERVIEW OF AUDIT OBSERVATIONS ═════════════════════════ */}
       <div className="rp" style={{ padding: "5mm" }}>
         <div className="section-title" style={{ fontSize: "10pt" }}>
-          OVERVIEW OF AUDIT OBSERVATIONS AND PROPOSED RECTIFICATION WORKS IN PHOTOGRAPHIC FORM
+          OVERVIEW OF AUDIT OBSERVATIONS AND PROPOSED RECTIFICATION WORKS
         </div>
 
+        {/* W54/W59/W61: recommendation text (black) grouped by risk, tentative cost, no photos, no tick boxes */}
         <table className="obs-table">
           <thead>
             <tr>
-              <th className="status-cell">BRANCH STATUS<br />(TICK MARK)</th>
+              <th className="status-cell">BRANCH STATUS</th>
               <th className="obs-cell">OBSERVATIONS AND PROPOSED RECTIFICATION WORK</th>
-              <th className="photo-cell">PHOTOGRAPHS</th>
+              <th className="cost-cell">TENTATIVE COST</th>
             </tr>
           </thead>
           <tbody>
-            {d.riskObservations.map((obs, i) => {
-              const cls = obs.level === "HIGH" ? "high" : obs.level === "MEDIUM" ? "medium" : "low";
-              return (
-                <tr key={i}>
-                  <td className="status-cell">
-                    <div className={`risk-box ${cls}`}>{obs.level} RISK:<br />{obs.label}</div>
-                    {obs.items.length === 0 && <div style={{ fontSize: "8pt", textAlign: "center", marginTop: "2mm", fontWeight: "bold" }}>NA</div>}
-                  </td>
-                  <td className="obs-cell">
-                    {obs.items.length > 0
-                      ? <ol style={{ marginLeft: "4mm", fontSize: "8pt", lineHeight: "1.7" }}>{obs.items.map((item, j) => <li key={j}>{item}</li>)}</ol>
-                      : "—"
-                    }
-                  </td>
-                  <td className="photo-cell">
-                    <div style={{ border: "1px dashed #999", width: "50mm", height: obs.level === "MEDIUM" ? "38mm" : "32mm", margin: "auto", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "7pt", color: "#888" }}>[ Photo ]</div>
-                  </td>
-                </tr>
-              );
-            })}
+            {d.riskObservations.map(obs => (
+              <tr key={obs.level}>
+                <td className="status-cell">
+                  <div className="risk-box" style={{ color: RISK_COLOURS[obs.level] }}>{obs.level} RISK:</div>
+                  <div style={{ fontSize: "8pt", color: "#000" }}>{RISK_ROW_LABELS[obs.level]}</div>
+                </td>
+                <td className="obs-cell" style={{ color: "#000" }}>
+                  {obs.items.length > 0
+                    ? <ol style={{ marginLeft: "4mm", fontSize: "8pt", lineHeight: "1.7" }}>{obs.items.map((item, j) => <li key={j}>{item.text}</li>)}</ol>
+                    : <div style={{ textAlign: "center", fontWeight: "bold" }}>NA</div>}
+                </td>
+                <td className="cost-cell">
+                  {obs.items.length > 0
+                    ? <ol style={{ marginLeft: "4mm", fontSize: "8pt", lineHeight: "1.7" }}>{obs.items.map((item, j) => <li key={j}>{item.cost || "-"}</li>)}</ol>
+                    : "-"}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
-
-        {/* Signatures */}
-        <div className="sig-row" style={{ marginTop: "8mm" }}>
-          <div className="sig-block">
-            <div className="sig-line">
-              Signatures: Certified Auditor<br />
-              {d.beeReg} &nbsp;|&nbsp; {d.elecSup}
-            </div>
-          </div>
-          <div className="sig-block">
-            <div className="sig-line">
-              Branch: {d.branchName}<br />
-              Date of audit: {d.auditDate}
-            </div>
-          </div>
-          <div className="sig-block">
-            <div className="sig-line">
-              Score: <strong>{d.score}</strong>
-            </div>
-          </div>
-        </div>
         <PF d={d} />
       </div>
 
       {/* ══ PAGE 8 — PHOTOGRAPHS ════════════════════════════════════════════ */}
       <div className="rp" style={{ padding: "5mm" }}>
-        <div className="section-title">PHOTOGRAPHS OF MAIN ELECTRIC PANELS, UPS ROOM & ELECTRIC WIRING</div>
+        <div className="section-title">OTHER SAMPLE IMAGES</div>
+        {/* W57: a slot without a captured photo prints "NA" */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "5mm", marginBottom: "5mm" }}>
-          {["Main Incoming Panel", "Distribution Board", "UPS Room", "Earthing Pit", "DG Set", "Cable Tray / Wiring"].map((label, i) => (
-            <div key={i} style={{ border: "1px dashed #aaa", minHeight: "40mm", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "8pt", color: "#aaa", fontStyle: "italic" }}>📷 {label}</div>
+          {["BRANCH FRONT PHOTO", "UPS ROOM PHOTO", "UPS EARTHING PHOTO", "UPS MCB PHOTO", "UPS ROOM EXHAUST FAN PHOTO", "MAIN PANEL PHOTO"].map(label => (
+            <div key={label} style={{ border: "1px solid #999" }}>
+              <div style={{ fontSize: "7.5pt", fontWeight: "bold", padding: "1mm 2mm", borderBottom: "1px solid #999", background: "#f2f2f2" }}>{label}</div>
+              <div style={{ minHeight: "36mm", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "10pt", fontWeight: "bold", color: "#888" }}>NA</div>
+            </div>
           ))}
         </div>
         <div className="section-title" style={{ marginTop: "3mm" }}>PHOTOGRAPHS OF THERMAL IMAGE</div>
@@ -791,19 +770,19 @@ export default function AuditReportPage({ params }: { params: Promise<{ id: stri
           📐 Single Line Diagram will be displayed here
         </div>
 
-        {/* Signature */}
-        <div className="sig-row">
-          <div className="sig-block">
-            <div className="sig-line">
-              Signature of the Auditor<br />
-              <span style={{ fontSize: "7.5pt" }}>SAVE EARTH ENERGY PVT. LTD.<br />{d.beeReg} | {d.elecSup}</span>
-            </div>
+        {/* W60: Certified Auditor — always the last element of the report. W56: one combined seal + sign image */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginTop: "10mm", breakInside: "avoid" }}>
+          <div style={{ fontSize: "9pt", lineHeight: 1.8 }}>
+            <div><strong>Branch:</strong> {d.branchName} ({d.branchCode})</div>
+            <div><strong>Date of audit:</strong> {d.auditDate}</div>
+            <div style={{ fontSize: "7.5pt", color: "#555" }}>{d.beeReg} | {d.elecSup}</div>
           </div>
-          <div className="sig-block">
-            <div className="sig-line">
-              Signature of the Branch Representative with seal<br />
-              <span style={{ fontSize: "7.5pt" }}>Branch: {d.branchName} – {d.branchCode}</span>
+          <div style={{ textAlign: "center" }}>
+            {/* Replace with the official seal-and-sign.png asset supplied by the team */}
+            <div className="cover-stamp" style={{ width: "26mm", height: "26mm", margin: "0 auto 2mm" }}>
+              SAVE<br />EARTH<br />ENERGY<br />PVT. LTD.<br />BHOPAL
             </div>
+            <div style={{ fontSize: "9pt", fontWeight: "bold" }}>Certified Auditor</div>
           </div>
         </div>
         <PF d={d} />

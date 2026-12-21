@@ -73,7 +73,7 @@ The API should evaluate all active rules against this audit's recorded data and 
 Each recommendation card shows:
 - **Rule number** (`#1`, `#2`, etc.) — small grey label
 - **Short name** — bold, e.g. "Wire Sizing Mismatch"
-- **Risk badge** — coloured pill: LOW (green), MEDIUM (amber), HIGH (red), CRITICAL (purple)
+- **Risk badge** — coloured pill: LOW, MEDIUM, HIGH. There is no CRITICAL level anywhere in the system (W70).
 - **Approximate cost** — e.g. `₹35,000–₹60,000`
 - **Full recommendation text** — the corrective action description
 - **Eye toggle button** (right side of card) — green eye = included in report; grey eye-off = hidden from report. Card dims to 50% opacity when hidden.
@@ -127,7 +127,7 @@ Free-form recommendations added by the web-side coordinator or admin that do not
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | Recommendation Detail | Long text (textarea) | Yes | Describe the finding and the corrective action |
-| Risk Category | Enum dropdown | Yes | `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` |
+| Risk Category | Enum dropdown | Yes | `LOW`, `MEDIUM`, `HIGH` only (W70) |
 | Estimated Cost | Short text | No | Free text, e.g. `₹15,000–₹25,000` |
 
 ### UI Behaviour
@@ -184,24 +184,26 @@ Images are stored in S3 / MinIO. The API stores the object key; the frontend res
 
 ---
 
-## Right Side Panel — SLD / Handwritten Remark Viewer
+## Right Side Panel — Step 14 References (W73)
 
 ### What it is
-A **read-only** view of the hand-drawn branch layout or SLD image that the auditor photographed in **Step 14, Slot 2** ("Draft Hand-Drawn Branch Layout / SLD"). This panel provides a reference so the web coordinator can read the auditor's handwritten notes and observations while deciding which recommendations to include or suppress.
+Two **read-only** reference images from Step 14, one below the other, so the coordinator can read the auditor's notes while writing recommendations:
+
+1. **Handwritten Remark** — the *Handwritten note* photo from Step 14
+2. **Branch Layout / SLD** — the *Branch layout* photo from Step 14
 
 ### Behaviour
-- **No upload option in Step 15.** The image is sourced exclusively from what was captured in Step 14.
-- If Step 14 has been completed and the layout photo was captured, it displays automatically in the panel.
-- If Step 14 is not yet complete or the photo was not captured, a placeholder message is shown: *"No SLD / handwritten remark captured yet. Complete Step 14 to upload the hand-drawn branch layout."*
-- The image is displayed at the full width of the 280px panel, with `object-fit: contain` so the full page is visible.
-- **Click to enlarge:** Clicking the image opens a full-screen lightbox overlay (dark background, 90vw × 90vh image, × button to close).
-- A caption reads: *"Captured in Step 14 · Hand-drawn layout / SLD"*
+- **No upload in Step 15.** Each card shows its Step 14 photo, or "*{name}* not uploaded in Step 14."
+- The saved Step 14 **rotation** is applied (W72), so sideways photos read correctly.
+- Click either image to open a full-screen lightbox (rotation kept, × or click outside to close).
+- Footer note: *"Reference only — these photos help you write recommendations and are not printed in the report."* The handwritten note must never appear in any PDF (W53).
 
 ### Source
-The image URL/key comes from the audit's Step 14 data:
-`GET /api/audits/:id/attendance-sheet` → `branchLayoutPhotoKey`
+`GET /api/audits/:id/attendance-sheet` → `handwrittenNotePhotoKey`, `handwrittenNoteRotation`, `branchLayoutPhotoKey`, `branchLayoutRotation`. Resolve keys to presigned URLs.
 
-Resolve to a presigned CDN URL for display.
+### Step 14 changes this depends on (W72)
+- Step 14 has three photo slots: Signed & Sealed Attendance Sheet (required), Handwritten Note, Branch Layout / SLD.
+- Every uploaded photo has **Rotate left / Rotate right / Replace / Remove**. Rotation is 0, 90, 180 or 270 and is saved with the photo (`rotation` column), or the backend rotates the stored image on save — either way, every viewer and the PDF must show the corrected orientation.
 
 ---
 
@@ -214,7 +216,7 @@ CREATE TABLE audit_recommendations_manual (
   id                 UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
   audit_id           VARCHAR(30)  NOT NULL,
   detail             TEXT         NOT NULL,
-  risk_category      VARCHAR(20)  NOT NULL CHECK (risk_category IN ('LOW','MEDIUM','HIGH','CRITICAL')),
+  risk_category      VARCHAR(20)  NOT NULL CHECK (risk_category IN ('LOW','MEDIUM','HIGH')),
   estimated_cost     VARCHAR(100) NULL,
   sort_order         SMALLINT     NOT NULL DEFAULT 0,
   created_by         INT          NOT NULL,
@@ -384,7 +386,7 @@ model AuditRecommendationVisibility {
 
 When the final PDF report is generated for an audit, Step 15 data must be included as follows:
 
-1. **Recommendations section** — Only recommendations where `visible = true` are included. The combined list (auto + question-based + manual) is sorted by risk severity (CRITICAL → HIGH → MEDIUM → LOW), then by type (auto first, then question-based, then manual). Each entry shows: serial number, finding / recommendation text, risk badge, estimated cost (if available).
+1. **Recommendations section** — Only recommendations where `visible = true` are included. The combined list (auto + question-based + manual) is grouped into the LOW / MEDIUM / HIGH rows of the "Overview of Audit Observations and Proposed Rectification Works" table (W54) — recommendation text in black, tentative cost column, no photos (W59, W61); sorted HIGH → MEDIUM → LOW, then by type (auto first, then question-based, then manual). Each entry shows: serial number, finding / recommendation text, risk badge, estimated cost (if available).
 
 2. **Thermographic images** — Printed in a dedicated "Thermographic Survey" section of the report, in `sort_order` sequence. Each image is shown with its title as a caption beneath it.
 
@@ -411,7 +413,7 @@ Step 15 is not accessible from the Flutter app. The Flutter app shows Steps 1–
 | Rule | Detail |
 |---|---|
 | Manual recommendation `detail` | Required, minimum 10 characters |
-| Manual recommendation `riskCategory` | Required, must be one of: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` |
+| Manual recommendation `riskCategory` | Required, must be one of: `LOW`, `MEDIUM`, `HIGH` (API returns 400 for anything else) |
 | Manual recommendation `estimatedCost` | Optional, max 100 characters |
 | Thermographic image `title` | Required, minimum 3 characters, max 255 characters |
 | Thermographic image file | Required when form submitted, accepted formats: JPG, PNG, WEBP, max 10MB |

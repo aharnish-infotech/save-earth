@@ -18,7 +18,7 @@ const STEPS: { id: Step; label: string; shortLabel: string; icon: string; color:
   { id: "dg-solar",      label: "DG & Solar Details", shortLabel: "DG & Solar",  icon: "ri-sun-line",              color: "#b45309", desc: "DG set details & solar installation" },
   { id: "meter-details", label: "Meter Details",      shortLabel: "Meters",        icon: "ri-flashlight-line",       color: "#b45309", desc: "Electricity meters & billing" },
   { id: "final-submit",    label: "Submit & Email",        shortLabel: "Submit",     icon: "ri-send-plane-line",    color: "#0f172a", desc: "Additional photos & email draft report" },
-  { id: "attendance-sheet", label: "Attendance Sheet",     shortLabel: "Attendance", icon: "ri-file-list-3-line",   color: "#0369a1", desc: "Signed attendance sheet & branch layout" },
+  { id: "attendance-sheet", label: "Attendance Sheet",     shortLabel: "Attendance", icon: "ri-file-list-3-line",   color: "#0369a1", desc: "Attendance sheet, handwritten note & branch layout" },
   { id: "recommendations", label: "Recommendations",      shortLabel: "Recs",       icon: "ri-lightbulb-flash-line", color: "#7c3aed", desc: "Review & manage all recommendations (Web only)" },
 ];
 
@@ -4347,34 +4347,46 @@ function FinalSubmitSection({ branchName }: { branchName: string }) {
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // STEP 14 — Final Attendance Sheet Upload
+// Photos are lifted to the page so Step 15 can show the handwritten note and
+// branch layout as references. Rotation is stored per photo (W72) and must be
+// applied by the backend when saving / rendering.
 // ═══════════════════════════════════════════════════════════════════════════════
-interface AttendancePhoto { data: string | null; }
+type Step14PhotoKey = "attendance" | "handwritten" | "layout";
+interface Step14Photo { src: string | null; rotation: number }   // rotation: 0 | 90 | 180 | 270
+type Step14Photos = Record<Step14PhotoKey, Step14Photo>;
+const EMPTY_STEP14: Step14Photos = {
+  attendance:  { src: null, rotation: 0 },
+  handwritten: { src: null, rotation: 0 },
+  layout:      { src: null, rotation: 0 },
+};
+const rotateBy = (deg: number, step: 90 | -90) => (deg + step + 360) % 360;
 
-function AttendanceSheetSection({ branchName, onSLDCapture }: { branchName: string; onSLDCapture?: (img: string | null) => void }) {
-  const [signedSheet,  setSignedSheet]  = useState<string | null>(null);
-  const [branchLayout, setBranchLayout] = useState<string | null>(null);
-  const [submitted,    setSubmitted]    = useState(false);
+/** Image that stays inside its box at any quarter-turn rotation. */
+function RotatedImage({ photo, alt, box }: { photo: Step14Photo; alt: string; box: number }) {
+  const sideways = photo.rotation % 180 !== 0;
+  return (
+    <img src={photo.src ?? ""} alt={alt}
+      style={{ maxWidth: sideways ? box : "100%", maxHeight: box, objectFit:"contain", transform:`rotate(${photo.rotation}deg)`, transition:"transform 0.2s ease" }}/>
+  );
+}
 
-  const blue = "#0369a1"; const blueBg = "#eff6ff"; const blueBorder = "#bfdbfe";
-
-  const capturePhoto = (setter: (v: string | null) => void, isSLD?: boolean) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]; if (!file) return;
+function Step14PhotoSlot({ index, label, hint, icon, photo, onChange, rotatable }: {
+  index: number; label: string; hint: string; icon: string;
+  photo: Step14Photo; onChange: (p: Step14Photo) => void; rotatable: boolean;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const blue = "#0369a1";
+  const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]; e.target.value = "";
+    if (!file) return;
     const reader = new FileReader();
-    reader.onload = ev => {
-      const result = ev.target?.result as string;
-      setter(result);
-      if (isSLD) onSLDCapture?.(result);
-    };
+    reader.onload = ev => onChange({ src: ev.target?.result as string, rotation: 0 });
     reader.readAsDataURL(file);
-    e.target.value = "";
   };
+  const btn: React.CSSProperties = { display:"flex", alignItems:"center", gap:4, fontSize:11, fontWeight:700, border:"1px solid #e5e7eb", background:"#fff", color:"#374151", borderRadius:7, padding:"5px 9px", cursor:"pointer" };
 
-  // Edit mode: static photo placeholder slot
-  const PhotoSlot = ({ label, icon, hint, index }: {
-    label: string; icon: string; hint: string;
-    value: string | null; onChange: (v: string | null) => void; index: number;
-  }) => (
-    <div style={{ flex:1, minWidth:0 }}>
+  return (
+    <div style={{ flex:"1 1 220px", minWidth:0 }}>
       <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:10 }}>
         <div style={{ width:30, height:30, borderRadius:8, background:blue, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
           <i className={icon} style={{ color:"#fff", fontSize:14 }}/>
@@ -4384,14 +4396,49 @@ function AttendanceSheetSection({ branchName, onSLDCapture }: { branchName: stri
           <div style={{ fontSize:10, color:"#9ca3af" }}>{hint}</div>
         </div>
       </div>
-      <div style={{ display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:10, height:220, border:`2px dashed ${blueBorder}`, borderRadius:12, background:blueBg }}>
-        <i className="ri-image-line" style={{ fontSize:36, color:"#94a3b8" }}/>
-        <span style={{ fontSize:11, color:"#94a3b8", fontWeight:600 }}>Photo will appear here</span>
-      </div>
+      <input ref={inputRef} type="file" accept="image/*" onChange={pick} style={{ display:"none" }}/>
+      {photo.src ? (
+        <>
+          <div style={{ height:220, border:"1px solid #bfdbfe", borderRadius:12, background:"#f8fafc", display:"flex", alignItems:"center", justifyContent:"center", overflow:"hidden" }}>
+            <RotatedImage photo={photo} alt={label} box={200}/>
+          </div>
+          <div style={{ display:"flex", gap:6, marginTop:8, flexWrap:"wrap" }}>
+            {rotatable && (
+              <>
+                <button type="button" style={btn} onClick={() => onChange({ ...photo, rotation: rotateBy(photo.rotation, -90) })} aria-label={`Rotate ${label} left`}>
+                  <i className="ri-anticlockwise-line"/>Rotate left
+                </button>
+                <button type="button" style={btn} onClick={() => onChange({ ...photo, rotation: rotateBy(photo.rotation, 90) })} aria-label={`Rotate ${label} right`}>
+                  <i className="ri-clockwise-line"/>Rotate right
+                </button>
+              </>
+            )}
+            <button type="button" style={btn} onClick={() => inputRef.current?.click()}><i className="ri-refresh-line"/>Replace</button>
+            <button type="button" style={{ ...btn, color:"#dc2626", borderColor:"#fecaca" }} onClick={() => onChange({ src:null, rotation:0 })} aria-label={`Remove ${label}`}>
+              <i className="ri-delete-bin-line"/>
+            </button>
+          </div>
+        </>
+      ) : (
+        <button type="button" onClick={() => inputRef.current?.click()}
+          style={{ width:"100%", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:8, height:220, border:"2px dashed #bfdbfe", borderRadius:12, background:"#eff6ff", cursor:"pointer" }}>
+          <i className="ri-image-add-line" style={{ fontSize:32, color:"#94a3b8" }}/>
+          <span style={{ fontSize:11, color:"#64748b", fontWeight:600 }}>Not uploaded — click to upload</span>
+        </button>
+      )}
     </div>
   );
+}
 
-  const bothDone = !!signedSheet && !!branchLayout;
+function AttendanceSheetSection({ branchName, photos, onChange }: {
+  branchName: string; photos: Step14Photos; onChange: (next: Step14Photos) => void;
+}) {
+  const [submitted, setSubmitted] = useState(false);
+  const blue = "#0369a1"; const blueBg = "#eff6ff"; const blueBorder = "#bfdbfe";
+  const set = (key: Step14PhotoKey) => (p: Step14Photo) => onChange({ ...photos, [key]: p });
+
+  const captured = (Object.keys(photos) as Step14PhotoKey[]).filter(k => photos[k].src).length;
+  const ready = !!photos.attendance.src;   // signed attendance sheet is mandatory
 
   return (
     <div>
@@ -4403,44 +4450,29 @@ function AttendanceSheetSection({ branchName, onSLDCapture }: { branchName: stri
           </div>
           <div>
             <div style={{ fontSize:15, fontWeight:900, color:"#fff" }}>{branchName} — Final Attendance Sheet</div>
-            <div style={{ fontSize:11, color:"rgba(255,255,255,0.7)", marginTop:2 }}>Upload signed attendance sheet & hand-drawn branch layout to complete the audit</div>
+            <div style={{ fontSize:11, color:"rgba(255,255,255,0.7)", marginTop:2 }}>Signed attendance sheet, auditor's handwritten note and hand-drawn branch layout</div>
           </div>
         </div>
       </div>
 
-      {/* Photo capture card */}
+      {/* Photo card */}
       <div style={{ ...card, overflow:"hidden", marginBottom:14 }}>
         <div style={{ padding:"11px 16px", background:blueBg, borderBottom:`1px solid ${blueBorder}`, display:"flex", alignItems:"center", gap:8 }}>
           <i className="ri-camera-2-line" style={{ color:blue, fontSize:15 }}/>
-          <span style={{ fontSize:13, fontWeight:800, color:"#1e3a8a" }}>Photo Capture Required</span>
-          <span style={{ marginLeft:"auto", fontSize:11, color: bothDone ? "#16a34a" : "#f59e0b", fontWeight:700 }}>
-            {bothDone ? "✓ Both photos captured" : `${[signedSheet, branchLayout].filter(Boolean).length} / 2 captured`}
-          </span>
+          <span style={{ fontSize:13, fontWeight:800, color:"#1e3a8a" }}>Step 14 Photos</span>
+          <span style={{ marginLeft:"auto", fontSize:11, color: ready ? "#16a34a" : "#f59e0b", fontWeight:700 }}>{captured} / 3 uploaded</span>
         </div>
-
-        <div style={{ padding:"16px", display:"flex", flexDirection:"column", gap:20 }}>
-          <div style={{ display:"flex", gap:14, flexWrap:"wrap" }}>
-            <PhotoSlot
-              index={1}
-              label="Signed & Sealed Attendance Sheet"
-              icon="ri-file-text-line"
-              hint="Physical sheet signed by branch staff & sealed"
-              value={signedSheet}
-              onChange={setSignedSheet}
-            />
-            <PhotoSlot
-              index={2}
-              label="Draft Hand-Drawn Branch Layout / SLD"
-              icon="ri-map-2-line"
-              hint="Hand-drawn floor plan or SLD sketch — referenced in Step 15"
-              value={branchLayout}
-              onChange={(v) => { setBranchLayout(v); onSLDCapture?.(v); }}
-            />
-          </div>
+        <div style={{ padding:"16px", display:"flex", gap:14, flexWrap:"wrap" }}>
+          <Step14PhotoSlot index={1} label="Signed & Sealed Attendance Sheet" hint="Signed by branch staff & sealed — required" icon="ri-file-text-line"
+            photo={photos.attendance} onChange={set("attendance")} rotatable/>
+          <Step14PhotoSlot index={2} label="Handwritten Note" hint="Auditor's site remarks — reference only, not printed" icon="ri-draft-line"
+            photo={photos.handwritten} onChange={set("handwritten")} rotatable/>
+          <Step14PhotoSlot index={3} label="Branch Layout / SLD" hint="Hand-drawn floor plan or SLD sketch" icon="ri-map-2-line"
+            photo={photos.layout} onChange={set("layout")} rotatable/>
         </div>
       </div>
 
-      {/* Completion / Submit */}
+      {/* Completion */}
       <div style={{ ...card, overflow:"hidden" }}>
         <div style={{ padding:"20px 18px", textAlign:"center" }}>
           {submitted ? (
@@ -4448,32 +4480,17 @@ function AttendanceSheetSection({ branchName, onSLDCapture }: { branchName: stri
               <div style={{ width:56, height:56, borderRadius:16, background:"#16a34a", display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 12px" }}>
                 <i className="ri-checkbox-circle-fill" style={{ color:"#fff", fontSize:28 }}/>
               </div>
-              <div style={{ fontSize:17, fontWeight:900, color:"#14532d", marginBottom:6 }}>Audit Complete!</div>
-              <div style={{ fontSize:12, color:"#15803d" }}>All steps recorded. Attendance sheet and branch layout uploaded successfully.</div>
+              <div style={{ fontSize:17, fontWeight:900, color:"#14532d", marginBottom:6 }}>Step 14 saved</div>
+              <div style={{ fontSize:12, color:"#15803d" }}>Photos and their rotation are saved. Continue to Step 15 for recommendations.</div>
             </div>
           ) : (
             <div>
-              <div style={{ width:56, height:56, borderRadius:16, background: bothDone ? "#0369a1" : "#e5e7eb", display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 12px", transition:"background 0.3s" }}>
-                <i className="ri-flag-2-fill" style={{ color: bothDone ? "#fff" : "#9ca3af", fontSize:26 }}/>
-              </div>
-              <div style={{ fontSize:15, fontWeight:800, color:"#0f172a", marginBottom:6 }}>
-                {bothDone ? "Ready to Complete Audit" : "Capture Both Photos to Finish"}
-              </div>
-              <div style={{ fontSize:12, color:"#6b7280", marginBottom:16 }}>
-                {bothDone
-                  ? "Both required documents have been photographed. Tap below to finalize."
-                  : "Please capture the signed attendance sheet and hand-drawn branch layout to complete."}
-              </div>
-              <button onClick={() => { if (bothDone) setSubmitted(true); }}
-                disabled={!bothDone}
-                style={{ padding:"13px 36px", borderRadius:10, border:"none",
-                  background: bothDone ? "#0369a1" : "#e5e7eb",
-                  color: bothDone ? "#fff" : "#9ca3af",
-                  fontSize:14, fontWeight:800, cursor: bothDone ? "pointer" : "not-allowed",
-                  boxShadow: bothDone ? "0 4px 14px rgba(3,105,161,0.4)" : "none",
-                  transition:"all 0.2s", display:"inline-flex", alignItems:"center", gap:8 }}>
-                <i className="ri-flag-2-fill"/>
-                COMPLETE AUDIT
+              <div style={{ fontSize:15, fontWeight:800, color:"#0f172a", marginBottom:6 }}>{ready ? "Ready to save" : "Upload the signed attendance sheet to finish"}</div>
+              <div style={{ fontSize:12, color:"#6b7280", marginBottom:16 }}>Rotate any sideways photo before saving — the saved orientation is used everywhere.</div>
+              <button type="button" onClick={() => { if (ready) setSubmitted(true); }} disabled={!ready}
+                style={{ padding:"13px 36px", borderRadius:10, border:"none", background: ready ? "#0369a1" : "#e5e7eb", color: ready ? "#fff" : "#9ca3af",
+                  fontSize:14, fontWeight:800, cursor: ready ? "pointer" : "not-allowed", display:"inline-flex", alignItems:"center", gap:8 }}>
+                <i className="ri-flag-2-fill"/>SAVE STEP 14
               </button>
             </div>
           )}
@@ -4486,9 +4503,11 @@ function AttendanceSheetSection({ branchName, onSLDCapture }: { branchName: stri
 // ═══════════════════════════════════════════════════════════════════════════════
 // STEP 15 — Recommendations & Findings  (web-only)
 // ═══════════════════════════════════════════════════════════════════════════════
-type RecRisk = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-const REC_COLOR: Record<RecRisk,string> = { LOW:"#15803d", MEDIUM:"#b45309", HIGH:"#dc2626", CRITICAL:"#7c3aed" };
-const REC_BG:    Record<RecRisk,string> = { LOW:"#dcfce7", MEDIUM:"#fef3c7", HIGH:"#fee2e2", CRITICAL:"#ede9fe" };
+// Only LOW / MEDIUM / HIGH exist in this system (W70) — there is no CRITICAL level.
+type RecRisk = "LOW" | "MEDIUM" | "HIGH";
+const REC_RISKS: RecRisk[] = ["LOW", "MEDIUM", "HIGH"];
+const REC_COLOR: Record<RecRisk,string> = { LOW:"#15803d", MEDIUM:"#b45309", HIGH:"#dc2626" };
+const REC_BG:    Record<RecRisk,string> = { LOW:"#dcfce7", MEDIUM:"#fef3c7", HIGH:"#fee2e2" };
 
 interface AutoRecItem  { id:string; sNo:number; shortName:string; text:string; risk:RecRisk; cost:string; visible:boolean; }
 interface QRecItem     { id:string; step:string; question:string; answer:string; text:string; risk:RecRisk; visible:boolean; }
@@ -4506,7 +4525,7 @@ const SEED_Q_RECS: QRecItem[] = [
   { id:"q1", step:"Step 3", question:"Is the earthing pit condition satisfactory?",   answer:"No — resistance >10Ω",        text:"Add water treatment or install a maintenance-free earth electrode. Target resistance <5Ω.",        risk:"HIGH",     visible:true  },
   { id:"q2", step:"Step 5", question:"Are all cable trays properly covered?",         answer:"Partial — 3 sections open",    text:"Install proper tray covers on all open sections to protect conductors from mechanical damage.",     risk:"MEDIUM",   visible:true  },
   { id:"q3", step:"Step 7", question:"Is signage present on all panels?",             answer:"No — DB labels missing",       text:"Apply voltage warning signs and circuit labels per IS:5578 on all distribution boards.",             risk:"LOW",      visible:true  },
-  { id:"q4", step:"Step 9", question:"Is fire suppression system functional?",        answer:"CO₂ cylinder expired",         text:"Replace expired CO₂ cylinders immediately. Schedule quarterly inspection with licensed contractor.", risk:"CRITICAL", visible:true  },
+  { id:"q4", step:"Step 9", question:"Is fire suppression system functional?",        answer:"CO₂ cylinder expired",         text:"Replace expired CO₂ cylinders immediately. Schedule quarterly inspection with licensed contractor.", risk:"HIGH", visible:true  },
 ];
 
 function recUid() { return Math.random().toString(36).slice(2,9); }
@@ -4515,7 +4534,7 @@ function RecBadge({ risk }: { risk: RecRisk }) {
   return <span style={{ fontSize:10, fontWeight:700, letterSpacing:"0.06em", color:REC_COLOR[risk], background:REC_BG[risk], borderRadius:6, padding:"2px 8px", textTransform:"uppercase" as const }}>{risk}</span>;
 }
 
-function RecommendationsStep({ sldImage }: { sldImage: string | null }) {
+function RecommendationsStep({ handwritten, layout }: { handwritten: Step14Photo; layout: Step14Photo }) {
   const [autoRecs,   setAutoRecs]   = useState<AutoRecItem[]>(SEED_AUTO_RECS);
   const [qRecs,      setQRecs]      = useState<QRecItem[]>(SEED_Q_RECS);
   const [manualRecs, setManualRecs] = useState<ManualRecItem[]>([]);
@@ -4530,7 +4549,7 @@ function RecommendationsStep({ sldImage }: { sldImage: string | null }) {
   const [tTitle,  setTTitle]  = useState("");
   const thermoRef = useRef<HTMLInputElement>(null);
 
-  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<Step14Photo | null>(null);
   const [saved, setSaved] = useState(false);
 
   const toggleAuto = (id: string) => setAutoRecs(p => p.map(r => r.id===id ? {...r, visible:!r.visible} : r));
@@ -4658,7 +4677,7 @@ function RecommendationsStep({ sldImage }: { sldImage: string | null }) {
                 <div>
                   <label style={{ fontSize:10, fontWeight:700, color:"#6b7280", display:"block", marginBottom:4, textTransform:"uppercase" as const }}>Risk Category *</label>
                   <select value={mRisk} onChange={e=>setMRisk(e.target.value as RecRisk)} style={{ ...INP2, cursor:"pointer" }}>
-                    {(["LOW","MEDIUM","HIGH","CRITICAL"] as RecRisk[]).map(r=><option key={r} value={r}>{r}</option>)}
+                    {REC_RISKS.map(r=><option key={r} value={r}>{r}</option>)}
                   </select>
                 </div>
                 <div>
@@ -4768,52 +4787,48 @@ function RecommendationsStep({ sldImage }: { sldImage: string | null }) {
 
       </div>{/* end left */}
 
-      {/* ── RIGHT SIDE PANEL: SLD / Handwritten Remark ───────────────────── */}
-      <div style={{ position:"sticky", top:80 }}>
-        <div style={{ background:"#fff", border:"1px solid #e5e7eb", borderRadius:14, overflow:"hidden" }}>
-          <div style={{ background:"#1e293b", padding:"12px 14px", display:"flex", alignItems:"center", gap:8 }}>
-            <i className="ri-draft-line" style={{ color:"#fbbf24", fontSize:15 }}/>
-            <span style={{ fontSize:12, fontWeight:700, color:"#fff" }}>SLD / Handwritten Remark</span>
-            <span style={{ marginLeft:"auto", fontSize:10, color:"rgba(255,255,255,0.5)", fontWeight:500 }}>From Step 14</span>
-          </div>
-
-          <div style={{ padding:"12px" }}>
-            {sldImage ? (
-              <div>
-                <div style={{ position:"relative", borderRadius:10, overflow:"hidden", border:"1px solid #e2e8f0", cursor:"zoom-in" }} onClick={()=>setLightboxSrc(sldImage)}>
-                  <img src={sldImage} alt="SLD / Handwritten remark" style={{ width:"100%", display:"block", maxHeight:280, objectFit:"contain" as const, background:"#f8fafc" }}/>
-                  <div style={{ position:"absolute", bottom:0, left:0, right:0, background:"rgba(0,0,0,0.5)", padding:"6px 10px", display:"flex", alignItems:"center", gap:5 }}>
-                    <i className="ri-zoom-in-line" style={{ color:"#fff", fontSize:13 }}/>
-                    <span style={{ fontSize:11, color:"#fff", fontWeight:600 }}>Click to enlarge</span>
-                  </div>
+      {/* ── RIGHT SIDE PANEL: Step 14 references (W73) — never printed in the PDF (W53) ── */}
+      <div style={{ position:"sticky", top:80, display:"flex", flexDirection:"column", gap:12 }}>
+        {([
+          { key:"handwritten", title:"Handwritten Remark", icon:"ri-draft-line",  photo: handwritten },
+          { key:"layout",      title:"Branch Layout / SLD", icon:"ri-map-2-line", photo: layout },
+        ] as const).map(ref => (
+          <div key={ref.key} style={{ background:"#fff", border:"1px solid #e5e7eb", borderRadius:14, overflow:"hidden" }}>
+            <div style={{ background:"#1e293b", padding:"10px 14px", display:"flex", alignItems:"center", gap:8 }}>
+              <i className={ref.icon} style={{ color:"#fbbf24", fontSize:15 }}/>
+              <span style={{ fontSize:12, fontWeight:700, color:"#fff" }}>{ref.title}</span>
+              <span style={{ marginLeft:"auto", fontSize:10, color:"rgba(255,255,255,0.5)", fontWeight:500 }}>From Step 14</span>
+            </div>
+            <div style={{ padding:"12px" }}>
+              {ref.photo.src ? (
+                <button type="button" onClick={() => setLightbox(ref.photo)} aria-label={`Enlarge ${ref.title}`}
+                  style={{ width:"100%", position:"relative", borderRadius:10, overflow:"hidden", border:"1px solid #e2e8f0", cursor:"zoom-in", background:"#f8fafc", height:230, display:"flex", alignItems:"center", justifyContent:"center", padding:0 }}>
+                  <RotatedImage photo={ref.photo} alt={ref.title} box={220}/>
+                  <span style={{ position:"absolute", bottom:0, left:0, right:0, background:"rgba(0,0,0,0.5)", padding:"6px 10px", display:"flex", alignItems:"center", gap:5, color:"#fff", fontSize:11, fontWeight:600 }}>
+                    <i className="ri-zoom-in-line" style={{ fontSize:13 }}/>Click to enlarge
+                  </span>
+                </button>
+              ) : (
+                <div style={{ border:"2px dashed #cbd5e1", borderRadius:10, padding:"22px 12px", textAlign:"center" as const, background:"#f8fafc" }}>
+                  <i className="ri-image-line" style={{ fontSize:24, color:"#94a3b8", display:"block", marginBottom:4 }}/>
+                  <span style={{ fontSize:11, color:"#94a3b8" }}>{ref.title} not uploaded in Step 14.</span>
                 </div>
-                <div style={{ marginTop:8, fontSize:11, color:"#6b7280", textAlign:"center" as const }}>
-                  Captured in Step 14 · Hand-drawn layout / SLD
-                </div>
-              </div>
-            ) : (
-              <div style={{ border:"2px dashed #cbd5e1", borderRadius:10, padding:"28px 14px", textAlign:"center" as const, background:"#f8fafc" }}>
-                <i className="ri-image-line" style={{ fontSize:28, color:"#94a3b8", display:"block", marginBottom:6 }}/>
-                <span style={{ fontSize:11, color:"#94a3b8" }}>No SLD / handwritten remark captured yet.</span>
-                <div style={{ fontSize:10, color:"#cbd5e1", marginTop:4 }}>Complete Step 14 to upload the hand-drawn branch layout.</div>
-              </div>
-            )}
-          </div>
-
-          <div style={{ borderTop:"1px solid #e5e7eb", padding:"10px 12px" }}>
-            <div style={{ fontSize:10, color:"#9ca3af", lineHeight:1.7 }}>
-              Reference the auditor's handwritten site notes while reviewing recommendations and toggling report visibility.
+              )}
             </div>
           </div>
+        ))}
+        <div style={{ fontSize:10, color:"#9ca3af", lineHeight:1.6, padding:"0 4px" }}>
+          Reference only — these photos help you write recommendations and are not printed in the report.
         </div>
       </div>{/* end right */}
 
       {/* Lightbox */}
-      {lightboxSrc && (
-        <div onClick={()=>setLightboxSrc(null)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.85)", zIndex:9999, display:"flex", alignItems:"center", justifyContent:"center", cursor:"zoom-out" }}>
-          <div style={{ position:"relative", maxWidth:"90vw", maxHeight:"90vh" }}>
-            <img src={lightboxSrc} alt="SLD enlarged" style={{ maxWidth:"90vw", maxHeight:"90vh", borderRadius:10, objectFit:"contain" as const }}/>
-            <button onClick={()=>setLightboxSrc(null)} style={{ position:"absolute", top:-12, right:-12, width:30, height:30, borderRadius:"50%", background:"#fff", border:"none", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", fontSize:16, fontWeight:700 }}>×</button>
+      {lightbox?.src && (
+        <div onClick={() => setLightbox(null)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.85)", zIndex:9999, display:"flex", alignItems:"center", justifyContent:"center", cursor:"zoom-out" }}>
+          <div style={{ position:"relative", width:"86vmin", height:"86vmin", display:"flex", alignItems:"center", justifyContent:"center" }}>
+            <img src={lightbox.src} alt="Step 14 reference enlarged"
+              style={{ maxWidth: lightbox.rotation % 180 ? "86vmin" : "90vw", maxHeight:"86vmin", objectFit:"contain" as const, borderRadius:10, transform:`rotate(${lightbox.rotation}deg)` }}/>
+            <button onClick={() => setLightbox(null)} aria-label="Close" style={{ position:"absolute", top:-12, right:-12, width:30, height:30, borderRadius:"50%", background:"#fff", border:"none", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", fontSize:16, fontWeight:700 }}>×</button>
           </div>
         </div>
       )}
@@ -4842,8 +4857,8 @@ export default function AuditFormPage() {
   const [currentStep, setCurrentStep] = useState<Step>("capture-branch");
   const [branchData, setBranchData]   = useState<BranchData | null>(MOCK_BRANCH_DATA);
   const [completedSteps, setCompletedSteps] = useState<Set<Step>>(new Set());
-  // SLD / hand-drawn layout image lifted from Step 14 for Step 15 preview
-  const [sldImage, setSldImage] = useState<string | null>(null);
+  // Step 14 photos lifted so Step 15 can show the handwritten note + branch layout
+  const [step14, setStep14] = useState<Step14Photos>(EMPTY_STEP14);
   // UPS Q answers lifted here so Questionnaire step can show pre-fills
   // Edit mode: pre-seed from MOCK_Q_ANSWERS so UPS-link banners render correctly
   const [upsQAnswers, setUpsQAnswers] = useState<Record<number, string>>(
@@ -4985,7 +5000,7 @@ export default function AuditFormPage() {
         <FinalSubmitSection branchName={branchDisplayName} />
       )}
       {currentStep === "attendance-sheet" && (
-        <AttendanceSheetSection branchName={branchDisplayName} onSLDCapture={setSldImage} />
+        <AttendanceSheetSection branchName={branchDisplayName} photos={step14} onChange={setStep14} />
       )}
       {currentStep === "ups-parameters" && (
         <UPSParametersSection branchName={branchDisplayName} />
@@ -5012,7 +5027,7 @@ export default function AuditFormPage() {
         <DGSolarSection branchName={branchDisplayName} />
       )}
       {currentStep === "recommendations" && (
-        <RecommendationsStep sldImage={sldImage} />
+        <RecommendationsStep handwritten={step14.handwritten} layout={step14.layout} />
       )}
 
       {/* ── Next Step Navigation (not capture-branch, branch-photo, attendance-sheet or the final recommendations step) */}

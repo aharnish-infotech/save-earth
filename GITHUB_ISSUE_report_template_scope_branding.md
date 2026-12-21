@@ -249,3 +249,31 @@ Renderer contract — `blockPageStyle()` in `model.ts` returns the print CSS for
 | Report generator | ⬜ |
 
 Supersedes the single-`circle` field in `GITHUB_ISSUE_report_template_auto_creation.md` — the auto-created template should copy the audit template's mapped offices.
+
+---
+
+## Client report feedback applied (Web App Issues W47–W73)
+
+These override the sample-report defaults wherever they conflict.
+
+| Issue | Change | Where in the code |
+|---|---|---|
+| W47 | Finalised PDF file name `BANK_CODE_BRNAME.pdf` (bank short name, last 6 of IFSC, branch name) | `generateReportFileName()` in `lib/constants/report.ts`; report page `<title>` |
+| W48 | Long IFSC addresses wrap on the cover (`overflow-wrap:anywhere`) | report cover CSS |
+| W49 / W64 | Company phone `0755 - 4206768` (no mobile), email `esa@savearthenergy.com`; audited-by block anchored to cover bottom; Save Earth logo 40% larger | `COMPANY_INFO`; report cover |
+| W50 | Normal ranges: phase-phase **360–480 V**, phase-neutral **200–260 V** (remarks use the same thresholds) | `DEFAULT_PARAMETER_RANGES`; report tables |
+| W51 | No forced page breaks between sections — default placement is *Continue* | `PAGE_DEFAULTS` |
+| W52 | "Captured Equipment & Maintenance Details" and "RCCB I/P O/P Ratings" pages never printed | `EXCLUDED_FROM_PDF` (shown in block builder) |
+| W53 | Handwritten remark photo never printed (Step 15 reference only) | `EXCLUDED_FROM_PDF`; Step 15 panel note |
+| W54 / W63 | Observations table filled from recommendations grouped LOW / MEDIUM / HIGH, using **recommendation text**, not question text | `recommendations` block; report page |
+| W55 | Electricity bills: full page, one per page, full width, no crop | `ebill` page defaults |
+| W56 | One combined seal + signature image on attendance page and certificate | block items; report certificate (asset to be supplied) |
+| W57 | "NA" in empty photo slots of Other Sample Images | `naWhenMissing` page option (default on for `samplepics`) |
+| W58 | Risk label colours LOW black / MEDIUM orange / HIGH red | `RISK_COLOURS` |
+| W59 / W61 | Observations table: `BRANCH STATUS` (no "TICKMARK", no checkboxes), observation text black, **TENTATIVE COST** column replaces PHOTOGRAPHS | report page; `photos` block off by default |
+| W60 | **Certified Auditor** always the last section | `certificate` block `pinned: "LAST"`, `enforcePinned()`; lock icon in builder |
+| W62 / W65 | Auto-recommendations evaluated at print time and merged into the observations table | renderer rule (backend) |
+| W66 | Branch load sheet and ATM load sheet start on a new page; observations table starts on a fresh page | `loadsheet`, `atmLoadsheet`, `recommendations` = New page |
+| W70 | Only LOW / MEDIUM / HIGH — no CRITICAL | Step 15 dropdown, `RISK_LEVELS`, STEP_15 brief |
+| W72 | Step 14: rotate left / right for attendance sheet, handwritten note, branch layout | `/audit-form-edit` Step 14 |
+| W73 | Step 15 right panel shows **both** Handwritten Remark and Branch Layout / SLD | `/audit-form-edit` Step 15 |

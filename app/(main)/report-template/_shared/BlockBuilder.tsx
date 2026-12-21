@@ -4,7 +4,8 @@ import React, { useState } from "react";
 import PageLayoutPanel from "./PageLayoutPanel";
 import PageMap from "./PageMap";
 import {
-  BlockCondition, CONDITION_LABELS, PAGE_BREAK_LABELS, PageBreak, ReportBlock, ReportFormatSettings, TYPE_COLORS, TYPE_LABELS, planPages, printedBlockTitles,
+  BlockCondition, CONDITION_LABELS, PAGE_BREAK_LABELS, PageBreak, ReportBlock, ReportFormatSettings, TYPE_COLORS, TYPE_LABELS,
+  EXCLUDED_FROM_PDF, enforcePinned, planPages, printedBlockTitles,
 } from "./model";
 
 interface Props {
@@ -30,7 +31,7 @@ export default function BlockBuilder({ blocks, onChange, numbering }: Props) {
     const next = [...blocks];
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved);
-    onChange(next);
+    onChange(enforcePinned(next));   // Certified Auditor always stays last
   };
 
   const moveItem = (blockId: string, from: number, to: number) =>
@@ -99,10 +100,16 @@ export default function BlockBuilder({ blocks, onChange, numbering }: Props) {
                 opacity: dragBlockIdx === idx ? 0.3 : block.visible ? 1 : 0.55, transition:"opacity 0.15s" }}>
 
               <div style={{ display:"flex", alignItems:"center", borderLeft:`4px solid ${block.visible ? block.color : "#d1d5db"}` }}>
-                <div draggable onDragStart={() => setDragBlockIdx(idx)} onDragEnd={() => { setDragBlockIdx(null); setDragOverIdx(null); }}
-                  title="Drag to reorder" style={{ cursor:"grab", padding:"0 8px 0 12px", color:"#c4c9d4", display:"flex" }}>
-                  <i className="ri-draggable" style={{ fontSize:18 }}/>
-                </div>
+                {block.pinned === "LAST" ? (
+                  <div title="Always printed last" style={{ padding:"0 8px 0 12px", color:"#9ca3af", display:"flex" }}>
+                    <i className="ri-lock-line" style={{ fontSize:16 }}/>
+                  </div>
+                ) : (
+                  <div draggable onDragStart={() => setDragBlockIdx(idx)} onDragEnd={() => { setDragBlockIdx(null); setDragOverIdx(null); }}
+                    title="Drag to reorder" style={{ cursor:"grab", padding:"0 8px 0 12px", color:"#c4c9d4", display:"flex" }}>
+                    <i className="ri-draggable" style={{ fontSize:18 }}/>
+                  </div>
+                )}
                 <span style={{ width:24, height:24, borderRadius:6, background: block.visible ? block.bg : "#f3f4f6", color: block.visible ? block.color : "#9ca3af", fontSize:11, fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>{idx + 1}</span>
                 <div style={{ width:38, height:38, borderRadius:10, background: block.visible ? block.bg : "#f3f4f6", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, margin:"12px 12px 12px 10px" }}>
                   <i className={block.icon} style={{ fontSize:17, color: block.visible ? block.color : "#9ca3af" }}/>
@@ -123,6 +130,7 @@ export default function BlockBuilder({ blocks, onChange, numbering }: Props) {
                       </button>
                       <span style={{ fontSize:10, fontWeight:700, borderRadius:20, padding:"2px 8px", color:tc.color, background:tc.bg }}>{TYPE_LABELS[block.type]}</span>
                       {block.customTitle && <span style={{ fontSize:10, fontWeight:700, color:"#2563eb", background:"#eff6ff", borderRadius:20, padding:"2px 8px" }}>Renamed</span>}
+                      {block.pinned === "LAST" && <span style={{ fontSize:10, fontWeight:700, color:"#374151", background:"#f3f4f6", borderRadius:20, padding:"2px 8px" }}>Always last</span>}
                       {!block.visible && <span style={{ fontSize:10, fontWeight:700, color:"#9ca3af", background:"#f3f4f6", borderRadius:20, padding:"2px 8px" }}>Hidden</span>}
                     </div>
                   )}
@@ -212,6 +220,16 @@ export default function BlockBuilder({ blocks, onChange, numbering }: Props) {
       </div>
 
       <PageMap blocks={blocks} titles={printed}/>
+
+      {/* Pages the report must never contain */}
+      <div style={{ marginTop:14, background:"#fafafa", border:"1px dashed #e5e7eb", borderRadius:12, padding:"12px 16px" }}>
+        <div style={{ fontSize:12, fontWeight:700, color:"#374151", marginBottom:6, display:"flex", alignItems:"center", gap:6 }}>
+          <i className="ri-forbid-line" style={{ color:"#9ca3af" }}/>Never printed in any report
+        </div>
+        <ul style={{ margin:0, paddingLeft:18, fontSize:11.5, color:"#6b7280", lineHeight:1.7 }}>
+          {EXCLUDED_FROM_PDF.map(x => <li key={x.name}><strong style={{ color:"#374151" }}>{x.name}</strong> — {x.reason}</li>)}
+        </ul>
+      </div>
     </div>
   );
 }

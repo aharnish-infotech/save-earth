@@ -8,7 +8,7 @@
 
 import {
   BlockCondition, BlockPageLayout, DEFAULT_BLOCKS, DEFAULT_SETTINGS, ReportBlock, ReportFormatSettings,
-  cloneBlocks, cloneSettings,
+  cloneBlocks, cloneSettings, enforcePinned,
 } from "./model";
 
 export interface FormatSection {
@@ -39,20 +39,25 @@ export const REPORT_FORMATS: ReportFormat[] = [
     sections: DEFAULT_BLOCKS.filter(b => b.visible).map(b => ({ id: b.id })),
   },
   {
-    id: "SBIN_STANDARD", bankIfsc: "SBIN", name: "SBI — LHO format (Annexure-I)", source: "SBI Other LHO Format.pdf (CCG RO Gujarat, 10 pages)",
+    id: "SBIN_STANDARD", bankIfsc: "SBIN", name: "SBI — LHO format (Annexure-I)",
+    source: "SBI Other LHO Format.pdf + client report feedback (W51, W54–W61, W66)",
     settings: { reportTitle: "Electrical Audit Report", yearFormat: "FY", annexureNumbering: "ROMAN", answerStyle: "YES_NO_UPPER", remarksHeading: "Remarks",
       coverHierarchy: ["Region / RBO", "Administrative Office (AO)", "Circle / Zone / LHO"] },
     sections: [
       { id: "cover", page: FULL },
       { id: "attendance", page: FULL },
-      { id: "annexure1", title: "Format for Electrical Safety Audit", page: NEW },
+      { id: "annexure1", title: "Format for Electrical Safety Audit" },
       { id: "annexure2", title: "Electrical Safety Audit Checklist", page: FLOW },
-      { id: "ups", title: "Details of UPS & Batteries in the Branch", page: FLOW },
-      { id: "meter", page: NEW },
+      { id: "ups", title: "Details of UPS & Batteries in the Branch" },
+      { id: "meter", title: "Electrical Parameters Recorded at Site" },
       { id: "dg", title: "Diesel Generator (DG) Set" },
       { id: "loadsheet", page: NEW },
-      { id: "photos", title: "Overview of Audit Observations and Proposed Rectification Works in Photographic Form", page: { pageBreak: "NEW_PAGE", imagesPerPage: 2 } },
+      { id: "atmLoadsheet", page: NEW },
+      { id: "recommendations", page: NEW },
+      { id: "samplepics" },
+      { id: "ebill", page: { pageBreak: "FULL_PAGE", imagesPerPage: 1, imageFit: "FIT" } },
       { id: "sld", title: "SLD Layout", page: { pageBreak: "FULL_PAGE", orientation: "LANDSCAPE" } },
+      { id: "certificate" },
     ],
   },
   {
@@ -172,7 +177,10 @@ export function settingsForFormat(formatId: string): ReportFormatSettings {
   return cloneSettings({ ...DEFAULT_SETTINGS, ...getFormat(formatId).settings });
 }
 
-/** Listed sections in format order (visible), then every other section hidden. */
+/**
+ * Listed sections in format order (visible), then every other section hidden.
+ * Pinned sections (Certified Auditor) are always included and always last.
+ */
 export function blocksForFormat(formatId: string): ReportBlock[] {
   const catalog = cloneBlocks(DEFAULT_BLOCKS);
   const byId = Object.fromEntries(catalog.map(b => [b.id, b]));
@@ -187,7 +195,8 @@ export function blocksForFormat(formatId: string): ReportBlock[] {
     };
   });
   const used = new Set(listed.map(b => b.id));
-  return [...listed, ...catalog.filter(b => !used.has(b.id)).map(b => ({ ...b, visible: false }))];
+  const rest = catalog.filter(b => !used.has(b.id)).map(b => ({ ...b, visible: b.pinned === "LAST" }));
+  return enforcePinned([...listed, ...rest]);
 }
 
 export const settingsForBank = (ifsc: string) => settingsForFormat(defaultFormatId(ifsc));
