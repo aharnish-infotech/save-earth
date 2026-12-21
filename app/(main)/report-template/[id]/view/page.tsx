@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import BankLogo from "@/components/banks/BankLogo";
-import { CONDITION_LABELS, STATUS_CFG, TYPE_COLORS as MODEL_TYPE_COLORS, TYPE_LABELS as MODEL_TYPE_LABELS, blocksForBank, printedBlockTitles, settingsForBank } from "../../_shared/model";
+import { CONDITION_LABELS, PAGE_BREAK_LABELS, STATUS_CFG, TYPE_COLORS as MODEL_TYPE_COLORS, TYPE_LABELS as MODEL_TYPE_LABELS, blocksForBank, printedBlockTitles, settingsForBank } from "../../_shared/model";
 import { useTemplateViews } from "../../_shared/useTemplates";
 
 const TYPE_LABELS = MODEL_TYPE_LABELS;
@@ -146,6 +146,7 @@ export default function ViewReportTemplatePage() {
                     <div style={{ display:"flex", alignItems:"center", gap:7, flexWrap:"wrap" as const }}>
                       <span style={{ fontSize:13, fontWeight:700, color:block.visible?"#111827":"#9ca3af" }}>{printed[block.id]}</span>
                       {block.condition !== "ALWAYS" && <span style={{ fontSize:10, fontWeight:700, color:"#b45309", background:"#fffbeb", borderRadius:20, padding:"2px 8px" }}>{CONDITION_LABELS[block.condition]}</span>}
+                      {block.page.pageBreak !== "FLOW" && <span style={{ fontSize:10, fontWeight:700, color: block.page.pageBreak === "FULL_PAGE" ? "#fff" : "#1d4ed8", background: block.page.pageBreak === "FULL_PAGE" ? "#111827" : "#eff6ff", borderRadius:20, padding:"2px 8px" }}>{PAGE_BREAK_LABELS[block.page.pageBreak].label}{block.page.orientation === "LANDSCAPE" ? " · Landscape" : ""}{block.type === "images" ? ` · ${block.page.imagesPerPage}/page` : ""}</span>}
                       <span style={{ fontSize:10, fontWeight:700, borderRadius:20, padding:"2px 8px", color:tc.color, background:tc.bg }}>{TYPE_LABELS[block.type]}</span>
                       {!block.visible && <span style={{ fontSize:10, fontWeight:700, color:"#9ca3af", background:"#f3f4f6", borderRadius:20, padding:"2px 8px" }}>Hidden</span>}
                     </div>

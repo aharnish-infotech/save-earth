@@ -36,6 +36,7 @@ The UI is built and merged. This issue covers the backend, persistence and the r
    - **Bank & Offices** — bank picker reads Bank Master (with logos); **Mapped Offices**: one searchable multi-select dropdown listing the bank's offices at **every hierarchy level** (HO, LHO/Zone, AO/Circle, RBO/Region, Branch), grouped by level. "Select all" at the top; every selection shows as a removable capsule (code — name ×) above the search box, plus "Clear all". Offices already used by another Active template are flagged.
    - **Branding & Format** — all settings in the table above, with a live cover preview. Bank logo is read-only here ("Change in Bank Master").
    - **Report Blocks** — drag to reorder, show/hide, **rename heading per bank**, **"Print when" condition** per block, annexure numbering applied automatically.
+   - **Page layout per block** — `Continue` / `New page` / `Full page`, Portrait / Landscape, and for image blocks: images per page (1 = full page, 2, 4, 6), fit vs fill, captions on/off. A **Page Map** previews which sections start a page, share a page or take a full page. Defaults follow the samples: cover, declaration letter, electricity bills, branch layout and SLD (landscape) are full pages.
 3. **Edit (`/report-template/[id]`)** — same three areas as tabs.
 4. **List / View** — show bank logo and mapped offices ("LHO Ahmedabad, LHO Bhopal +1 more").
 5. **Printed report (`/report/[id]`)** — cover logo now comes from Bank Master (falls back to a short-name tile).
@@ -159,6 +160,34 @@ Errors: `409` office already mapped (return conflicting template ids and unit co
 
 ---
 
+## Page layout rules
+
+Each block carries `page: BlockPageLayout` (saved inside `blocks` JSON):
+
+| Field | Values | Meaning |
+|---|---|---|
+| `pageBreak` | `FLOW` | Continues on the current page after the previous section |
+| | `NEW_PAGE` | Starts on a fresh page; following `FLOW` sections may share its last page |
+| | `FULL_PAGE` | Own page(s) only — next section always starts on a fresh page |
+| `orientation` | `PORTRAIT` / `LANDSCAPE` | Landscape always starts a new page (cannot share with portrait) |
+| `imagesPerPage` | `1, 2, 4, 6` | Image blocks only. `1` = each image fills a page (electricity bill, layout, SLD) |
+| `imageFit` | `FIT` / `FILL` | `FIT` keeps the whole document visible (bills, SLD); `FILL` crops photos to the cell |
+| `showCaption` | boolean | Print the image title under each image |
+
+Renderer contract — `blockPageStyle()` in `model.ts` returns the print CSS for each block wrapper:
+
+```css
+.block[data-break="NEW_PAGE"]  { break-before: page; }
+.block[data-break="FULL_PAGE"] { break-before: page; break-after: page; }
+@page landscape { size: A4 landscape; }
+.block[data-orientation="LANDSCAPE"] { page: landscape; }
+.image-grid--1 img { width: 100%; height: calc(297mm - header - footer); object-fit: contain; }  /* one image per page */
+```
+
+- Image grids paginate themselves: `ceil(images / imagesPerPage)` pages, header/footer repeated on each.
+- A `FULL_PAGE` block whose content is longer than a page continues onto more pages, but nothing else shares them.
+- Hidden blocks and blocks whose "Print when" condition is not met are skipped **before** pagination, so they never leave blank pages.
+
 ## Report engine changes
 
 1. Resolve template with the rule above; load its **version** snapshot.
@@ -184,6 +213,9 @@ Errors: `409` office already mapped (return conflicting template ids and unit co
 - [ ] Same office in two Active templates of a bank is rejected (409)
 - [ ] All Branding & Format settings are persisted and honoured by the PDF
 - [ ] Block rename, order, visibility and "Print when" conditions are honoured by the PDF
+- [ ] Full page / New page / Continue, orientation, images per page, fit and captions are honoured by the PDF
+- [ ] Electricity bill, declaration letter, cover, branch layout and SLD print on their own pages by default
+- [ ] Skipped (hidden / condition not met) blocks never produce blank pages
 - [ ] Editing an Active template creates a new version; old reports reprint with their original version
 - [ ] Work order per circle overrides the template default on the declaration page
 - [ ] `npx tsc --noEmit` passes

@@ -61,6 +61,23 @@ export type BlockCondition = "ALWAYS" | "HT_ONLY" | "LT_ONLY" | "HAS_ATM" | "HAS
 
 export interface BlockItem { id: string; label: string; visible: boolean }
 
+// ── Page layout (how a block sits on printed pages) ───────────────────────────
+//   FLOW       continues on the current page after the previous block
+//   NEW_PAGE   starts on a fresh page; following FLOW blocks may share its last page
+//   FULL_PAGE  gets its own page(s); the next block always starts on a fresh page
+export type PageBreak     = "FLOW" | "NEW_PAGE" | "FULL_PAGE";
+export type Orientation   = "PORTRAIT" | "LANDSCAPE";
+export type ImagesPerPage = 1 | 2 | 4 | 6;
+export type ImageFit      = "FIT" | "FILL";
+
+export interface BlockPageLayout {
+  pageBreak:     PageBreak;
+  orientation:   Orientation;
+  imagesPerPage: ImagesPerPage;   // image blocks only; 1 = each image fills a page
+  imageFit:      ImageFit;        // FIT = whole image visible (documents), FILL = crop to fill (photos)
+  showCaption:   boolean;         // print the image title/caption under each image
+}
+
 export interface ReportBlock {
   id: string;
   title: string;            // system title
@@ -69,6 +86,7 @@ export interface ReportBlock {
   subtitle: string; icon: string; color: string; bg: string;
   type: BlockType;
   condition: BlockCondition;
+  page: BlockPageLayout;
   visible: boolean; expanded: boolean;
   items: BlockItem[];
 }
@@ -119,6 +137,15 @@ export const CONDITION_LABELS: Record<BlockCondition, string> = {
   HAS_THERMO:          "Only if thermal images uploaded",
 };
 
+export const PAGE_BREAK_LABELS: Record<PageBreak, { label: string; hint: string; icon: string }> = {
+  FLOW:      { label: "Continue",  hint: "Flows after the previous section on the same page", icon: "ri-arrow-down-line"     },
+  NEW_PAGE:  { label: "New page",  hint: "Starts on a fresh page; next sections may follow",  icon: "ri-file-add-line"       },
+  FULL_PAGE: { label: "Full page", hint: "Own page only; next section starts on a new page",  icon: "ri-file-fill"           },
+};
+export const ORIENTATION_LABELS: Record<Orientation, string> = { PORTRAIT: "Portrait", LANDSCAPE: "Landscape" };
+export const IMAGES_PER_PAGE_OPTIONS: ImagesPerPage[] = [1, 2, 4, 6];
+export const IMAGE_FIT_LABELS: Record<ImageFit, string> = { FIT: "Fit whole image", FILL: "Fill & crop" };
+
 export const COVER_HIERARCHY_OPTIONS = ["Region / RBO", "Administrative Office (AO)", "Circle / Zone / LHO", "Branch Type"];
 
 export const TYPE_LABELS: Record<BlockType, string> = { fixed: "Fields", questions: "Questions", images: "Images", table: "Table" };
@@ -161,8 +188,31 @@ export const DEFAULT_SETTINGS: ReportFormatSettings = {
 const items = (prefix: string, labels: string[], hiddenFrom = labels.length): BlockItem[] =>
   labels.map((label, i) => ({ id: `${prefix}${i + 1}`, label, visible: i < hiddenFrom }));
 
-type BlockSeed = Omit<ReportBlock, "expanded" | "condition"> & { condition?: BlockCondition };
-const block = (b: BlockSeed): ReportBlock => ({ condition: "ALWAYS", expanded: false, ...b });
+export const DEFAULT_PAGE_LAYOUT: BlockPageLayout = { pageBreak: "FLOW", orientation: "PORTRAIT", imagesPerPage: 4, imageFit: "FILL", showCaption: true };
+
+// Page defaults taken from the sample reports: cover, declaration letter,
+// electricity bills, layout and SLD each occupy whole pages.
+const PAGE_DEFAULTS: Record<string, Partial<BlockPageLayout>> = {
+  cover:           { pageBreak: "FULL_PAGE" },
+  attendance:      { pageBreak: "FULL_PAGE" },
+  annexure1:       { pageBreak: "NEW_PAGE" },
+  htAnnexure:      { pageBreak: "NEW_PAGE" },
+  loadsheet:       { pageBreak: "NEW_PAGE" },
+  recommendations: { pageBreak: "NEW_PAGE" },
+  photos:          { pageBreak: "NEW_PAGE", imagesPerPage: 4, imageFit: "FILL" },
+  thermo:          { pageBreak: "NEW_PAGE", imagesPerPage: 4, imageFit: "FIT" },
+  sld:             { pageBreak: "FULL_PAGE", orientation: "LANDSCAPE", imagesPerPage: 1, imageFit: "FIT", showCaption: false },
+  layout:          { pageBreak: "FULL_PAGE", imagesPerPage: 1, imageFit: "FIT", showCaption: false },
+  ebill:           { pageBreak: "FULL_PAGE", imagesPerPage: 1, imageFit: "FIT", showCaption: false },
+  samplepics:      { pageBreak: "NEW_PAGE", imagesPerPage: 6, imageFit: "FILL" },
+  certificate:     { pageBreak: "NEW_PAGE" },
+};
+
+type BlockSeed = Omit<ReportBlock, "expanded" | "condition" | "page"> & { condition?: BlockCondition };
+const block = (b: BlockSeed): ReportBlock => ({
+  condition: "ALWAYS", expanded: false, ...b,
+  page: { ...DEFAULT_PAGE_LAYOUT, ...PAGE_DEFAULTS[b.id] },
+});
 
 export const DEFAULT_BLOCKS: ReportBlock[] = [
   block({ id: "cover", title: "Cover Page", subtitle: "Bank logo, branch identity, year, controlling offices, auditor branding", icon: "ri-file-shield-2-line", color: "#2563eb", bg: "#eff6ff", type: "fixed", visible: true,
@@ -216,7 +266,7 @@ export const DEFAULT_BLOCKS: ReportBlock[] = [
 ];
 
 export const cloneBlocks = (blocks: ReportBlock[]): ReportBlock[] =>
-  blocks.map(b => ({ ...b, items: b.items.map(i => ({ ...i })) }));
+  blocks.map(b => ({ ...b, page: { ...b.page }, items: b.items.map(i => ({ ...i })) }));
 
 export const cloneSettings = (s: ReportFormatSettings): ReportFormatSettings => ({
   ...s,
@@ -324,4 +374,43 @@ export function printedBlockTitles(blocks: ReportBlock[], numbering: AnnexureNum
     }
   }
   return out;
+}
+
+// ── Page helpers ──────────────────────────────────────────────────────────────
+/** Print CSS for a block wrapper — the contract the PDF renderer must honour. */
+export function blockPageStyle(layout: BlockPageLayout): { breakBefore?: "page"; breakAfter?: "page"; page?: string } {
+  return {
+    ...(layout.pageBreak !== "FLOW" ? { breakBefore: "page" as const } : {}),
+    ...(layout.pageBreak === "FULL_PAGE" ? { breakAfter: "page" as const } : {}),
+    ...(layout.orientation === "LANDSCAPE" ? { page: "landscape" } : {}),
+  };
+}
+
+export interface PlannedPage {
+  blockIds: string[];
+  orientation: Orientation;
+  fullPage: boolean;        // a FULL_PAGE block — nothing else can share it
+  mayRepeat: boolean;       // block can spill over to more pages (long tables, many images)
+}
+
+/**
+ * Approximate page plan for the preview: which sections start a page and
+ * which share one. Real page counts depend on audit data (rows, images).
+ */
+export function planPages(blocks: ReportBlock[]): PlannedPage[] {
+  const pages: PlannedPage[] = [];
+  let open: PlannedPage | null = null;
+  for (const b of blocks.filter(x => x.visible)) {
+    const { pageBreak, orientation } = b.page;
+    const spills = b.type !== "fixed";   // tables, question lists and image grids can run onto more pages
+    if (pageBreak === "FLOW" && open && open.orientation === orientation) {
+      open.blockIds.push(b.id);
+      open.mayRepeat = open.mayRepeat || spills;
+      continue;
+    }
+    const page: PlannedPage = { blockIds: [b.id], orientation, fullPage: pageBreak === "FULL_PAGE", mayRepeat: spills };
+    pages.push(page);
+    open = pageBreak === "FULL_PAGE" ? null : page;
+  }
+  return pages;
 }

@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
+import PageLayoutPanel from "./PageLayoutPanel";
+import PageMap from "./PageMap";
 import {
-  AnnexureNumbering, BlockCondition, CONDITION_LABELS, ReportBlock, TYPE_COLORS, TYPE_LABELS, printedBlockTitles,
+  AnnexureNumbering, BlockCondition, CONDITION_LABELS, PAGE_BREAK_LABELS, PageBreak, ReportBlock, TYPE_COLORS, TYPE_LABELS, planPages, printedBlockTitles,
 } from "./model";
 
 interface Props {
@@ -58,16 +60,18 @@ export default function BlockBuilder({ blocks, onChange, annexureNumbering }: Pr
         <div style={{ fontSize:12, color:"#1e40af", lineHeight:1.6 }}>
           Drag <strong>⠿</strong> to reorder. <i className="ri-eye-line"/> shows or hides a block. <i className="ri-pencil-line"/> renames the heading for this bank.
           <strong> Print when</strong> makes a block appear only for matching branches (e.g. HT annexure only for HT branches).
+          <strong> Page</strong> sets whether a section continues, starts a new page, or takes a full page — expand a block for orientation and images per page.
         </div>
       </div>
 
       {/* Stats */}
-      <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:12, marginBottom:18 }}>
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(5,1fr)", gap:12, marginBottom:18 }}>
         {[
           { label:"Total Blocks",      value:blocks.length,               icon:"ri-layout-3-line",      color:"#2563eb", bg:"#eff6ff" },
           { label:"Visible in Report", value:visibleCount,                icon:"ri-eye-line",           color:"#16a34a", bg:"#f0fdf4" },
           { label:"Conditional",       value:conditional,                 icon:"ri-git-branch-line",    color:"#d97706", bg:"#fffbeb" },
           { label:"Active Questions",  value:questions,                   icon:"ri-questionnaire-line", color:"#7c3aed", bg:"#f5f3ff" },
+          { label:"Page Starts",       value:planPages(blocks).length,    icon:"ri-pages-line",         color:"#0f766e", bg:"#f0fdfa" },
         ].map(s => (
           <div key={s.label} style={{ background:"#fff", borderRadius:12, border:"1px solid #e5e7eb", padding:"12px 16px", display:"flex", alignItems:"center", gap:12 }}>
             <div style={{ width:36, height:36, borderRadius:9, background:s.bg, display:"flex", alignItems:"center", justifyContent:"center" }}>
@@ -126,6 +130,18 @@ export default function BlockBuilder({ blocks, onChange, annexureNumbering }: Pr
                 </div>
 
                 <label style={{ display:"flex", alignItems:"center", gap:6, marginRight:10, flexShrink:0 }}>
+                  <span style={{ fontSize:10, fontWeight:700, color:"#9ca3af", textTransform:"uppercase" }}>Page</span>
+                  <select value={block.page.pageBreak} onChange={e => patch(block.id, { page: { ...block.page, pageBreak: e.target.value as PageBreak } })}
+                    title={PAGE_BREAK_LABELS[block.page.pageBreak].hint}
+                    style={{ fontSize:11, fontWeight:600, border:"1px solid #e5e7eb", borderRadius:6, padding:"4px 6px", cursor:"pointer",
+                      background: block.page.pageBreak === "FULL_PAGE" ? "#111827" : block.page.pageBreak === "NEW_PAGE" ? "#eff6ff" : "#fff",
+                      color: block.page.pageBreak === "FULL_PAGE" ? "#fff" : block.page.pageBreak === "NEW_PAGE" ? "#1d4ed8" : "#374151" }}>
+                    {(Object.keys(PAGE_BREAK_LABELS) as PageBreak[]).map(m => <option key={m} value={m}>{PAGE_BREAK_LABELS[m].label}</option>)}
+                  </select>
+                  {block.page.orientation === "LANDSCAPE" && <span title="Landscape" style={{ fontSize:10, fontWeight:700, color:"#7c3aed", background:"#f5f3ff", borderRadius:5, padding:"2px 6px" }}>⟷ Landscape</span>}
+                </label>
+
+                <label style={{ display:"flex", alignItems:"center", gap:6, marginRight:10, flexShrink:0 }}>
                   <span style={{ fontSize:10, fontWeight:700, color:"#9ca3af", textTransform:"uppercase" }}>Print when</span>
                   <select value={block.condition} onChange={e => patch(block.id, { condition: e.target.value as BlockCondition })}
                     style={{ fontSize:11, fontWeight:600, border:"1px solid #e5e7eb", borderRadius:6, padding:"4px 6px", background: block.condition === "ALWAYS" ? "#fff" : "#fffbeb", color: block.condition === "ALWAYS" ? "#374151" : "#b45309", cursor:"pointer" }}>
@@ -148,6 +164,7 @@ export default function BlockBuilder({ blocks, onChange, annexureNumbering }: Pr
 
               {block.expanded && (
                 <div style={{ borderTop:"1px solid #f3f4f6" }}>
+                  <PageLayoutPanel block={block} onChange={page => patch(block.id, { page })}/>
                   <div style={{ padding:"8px 16px", background:"#fafafa", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
                     <span style={{ fontSize:10, fontWeight:700, color:"#9ca3af", textTransform:"uppercase", letterSpacing:"0.06em" }}>Drag to reorder · {TYPE_LABELS[block.type]}</span>
                     <div style={{ display:"flex", gap:6 }}>
@@ -194,20 +211,7 @@ export default function BlockBuilder({ blocks, onChange, annexureNumbering }: Pr
         })}
       </div>
 
-      {/* Page order preview */}
-      <div style={{ marginTop:20, background:"#fff", borderRadius:12, border:"1px solid #e5e7eb", padding:"14px 18px" }}>
-        <div style={{ fontSize:13, fontWeight:700, color:"#111827", marginBottom:10, display:"flex", alignItems:"center", gap:7 }}>
-          <i className="ri-file-pdf-line" style={{ color:"#dc2626", fontSize:15 }}/>Printed Section Order
-        </div>
-        <div style={{ display:"flex", flexWrap:"wrap", gap:7 }}>
-          {blocks.filter(b => b.visible).map((b, i) => (
-            <span key={b.id} style={{ display:"flex", alignItems:"center", gap:5, fontSize:11, fontWeight:600, color:b.color, background:b.bg, borderRadius:7, padding:"4px 11px", border:`1px solid ${b.color}22` }}>
-              <span style={{ fontSize:9, fontWeight:800, opacity:0.6 }}>{i + 1}</span>{printed[b.id]}
-              {b.condition !== "ALWAYS" && <i className="ri-git-branch-line" title={CONDITION_LABELS[b.condition]} style={{ fontSize:11, color:"#d97706" }}/>}
-            </span>
-          ))}
-        </div>
-      </div>
+      <PageMap blocks={blocks} titles={printed}/>
     </div>
   );
 }
